@@ -135,3 +135,41 @@ rule genomescope2_initial:
         mkdir -p {params.outdir} logs/genomescope2/model
         genomescope2 -i {input.histo} -o {params.outdir} -k {params.k} > {log} 2>&1
         """
+
+
+# Genome-mode completeness of the sequence each species was ANNOTATED from (the
+# frozen {species}_chr.fa, frozen_chr_fasta() in annotation.smk), with one lineage
+# for every species so monocots and eudicots are scored alike. Paired with the
+# final gene models it gives the genes that are in the genome but not in the
+# annotation: the control for presence/absence calls in the holocentricity gene
+# scan. The lineage is a wildcard, so a second lineage can run beside the first.
+rule compleasm_frozen:
+    input:
+        fa=lambda wc: frozen_chr_fasta(wc.species),
+    output:
+        summary="results/{species}/qc/compleasm/frozen/{lineage}/summary.txt",
+    params:
+        outdir="results/{species}/qc/compleasm/frozen/{lineage}",
+        library_path=config["compleasm"].get("library_path", "resources/compleasm_lineages"),
+    wildcard_constraints:
+        species=r"[^/]+",
+        lineage=r"[a-z]+_odb1[0-2]",
+    threads: 32
+    resources:
+        mem_mb=128000,
+    conda:
+        "../../envs/compleasm.yaml"
+    log:
+        "logs/compleasm_frozen/{species}.{lineage}.log",
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p {params.outdir} "$(dirname {log})"
+        compleasm run \
+            -a {input.fa} \
+            -o {params.outdir} \
+            -l {wildcards.lineage} \
+            -L {params.library_path} \
+            -t {threads} \
+            > {log} 2>&1
+        """

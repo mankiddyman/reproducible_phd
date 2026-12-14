@@ -512,7 +512,11 @@ rule import_external_genome:
         # 3. debris = every scaffold NOT in the kept set (retain for the record).
         #    seqkit, not a shell loop: the loop form built a 24k-name variable and
         #    silently truncated, losing ~20k scaffolds (Dionaea, 2026-08).
-        seqkit grep -v -n -f "$KEEPLIST" "$SRC" > "$REPO_ROOT/{output.debris}" 2>> "$LOG"
+        #    Matched by ID (first word of the header), not -n (whole header): with -n the
+        #    NCBI/ENA/DToL headers, which carry a description, never matched the keep-list,
+        #    so debris held the whole assembly (Luzula, Juncus, Morus alba, C. campestris;
+        #    found 2026-12-14). Annotation was unaffected: it reads {output.chr} only.
+        seqkit grep -v -f "$KEEPLIST" "$SRC" > "$REPO_ROOT/{output.debris}" 2>> "$LOG"
         rm -f "$KEEPLIST"
 
         # 4. report
