@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # gene_scan_setup.sh -- sets up and starts OrthoFinder v3 and GENESPACE on the gene scan's 21 genomes
-# (config/gene_scan.csv, config/gene_scan_species_tree.txt, workflow/rules/gene_scan.smk). Run on hpc09 after
-# expansion3_setup.sh (batch 3: Ipomoea_cairica, Fragaria_vesca_T2T). Re-running is safe.
+# (config/gene_scan.csv, config/gene_scan_species_tree.txt, workflow/rules/gene_scan.smk). Run on hpc09 once
+# batch 3 (Ipomoea_cairica, Fragaria_vesca_T2T; expansion3_setup.sh) is annotated. Re-running is safe.
 #   1  code: include gene_scan.smk in the Snakefile; Slurm resources for its three whole-node jobs
 #   2  checks: the rows against annotation.csv; the species tree (tips = the scan's genomes, two children at every
 #      node, root between rice and Drosera); each of_regex and gs_regex against the frozen genome's sequence names
-#   3  dry run of both targets (until batch 3 is done it also lists that annotation, which runs on gpu01)
+#   3  does each final annotation belong to the genome file that is there now? check_annotation_genome.py
+#      translates every transcript's CDS from the frozen genome and compares it with the final proteome
+#      (table: logs/gene_scan/annotation_check.tsv). Then the dry run exactly as the watcher will submit it
+#      (Slurm profile, which reruns on file dates only; gene scan rules only, so nothing upstream can be redone).
+#      A species that fails the check, or a dry run that fails, holds the watcher.
+#      (Until 2026-12-15 this step was a dry run of the whole workflow with Snakemake's default rerun triggers.
+#      It held the watcher over 15 species whose files were fine: 12 because the import rule's code changed in
+#      batch 2 (the debris step only), 3 because config/species.csv is newer than their BlobToolKit samplesheets.)
 #   4  commit + push
 #   5  the watcher, launch_gene_scan.sh: waits for batch 3's annotation (logs/expansion3/A1.ok), then submits both
 #      runs through Slurm. Markers in logs/gene_scan/: S.waiting, S.blocked, S.ok, S.failed.
@@ -16,6 +23,7 @@ SMK=/netscratch/dep_mercier/grp_marques/Aaryan/micromamba_envs/smk
 RUN=$REPO/logs/gene_scan
 T_OF=results/comparative/gene_scan/orthofinder/Results_scan/Orthogroups/Orthogroups.tsv
 T_GS=results/comparative/gene_scan/genespace/genespace.done
+RULES="scan_proteome scan_orthofinder_trees scan_orthofinder scan_genespace_prep scan_genespace_run"
 export PATH="$SMK/bin:/opt/share/software/bin:$PATH"
 cd "$REPO" || exit 1
 mkdir -p "$RUN"
@@ -148,40 +156,49 @@ print("checks passed")
 PYEOF
 [ $? -eq 0 ] || { log "checks failed: nothing committed, nothing started"; exit 1; }
 
-log "== 3. dry run (both targets)"
-snakemake "$T_OF" "$T_GS" -n > "$RUN/setup_dryrun.txt" 2>&1
+log "== 3. does each final annotation belong to the genome file that is there now? (every transcript; a few minutes)"
+HOLD=""
+SPECIES=$(awk -F, 'NR > 1 && length($1) > 0 { print $1 }' config/gene_scan.csv)
+rm -f "$RUN/setup_redo.tsv"
+python3 workflow/scripts/check_annotation_genome.py --tsv "$RUN/annotation_check.tsv" $SPECIES
+if [ $? -eq 0 ]; then
+  log "all $(echo $SPECIES | wc -w) annotations match their genome files"
+else
+  HOLD=yes
+  log "WARNING: the species marked MISMATCH or MISSING above hold the watcher (table: $RUN/annotation_check.tsv)"
+fi
+log "dry run as the watcher will submit it (Slurm profile, gene scan rules only)"
+snakemake "$T_OF" "$T_GS" --profile profiles/slurm --allowed-rules $RULES -n > "$RUN/setup_dryrun.txt" 2>&1
 rc=$?
 log "dry run exit $rc; jobs: $(awk '/^(local)?rule [A-Za-z0-9_]+:/ { r = $2; sub(/:$/, "", r); n[r]++ } END { for (r in n) printf "%s %d, ", r, n[r] }' "$RUN/setup_dryrun.txt")"
-[ "$rc" -eq 0 ] || { tail -n 20 "$RUN/setup_dryrun.txt" | sed 's/^/   /'; log "dry run failed: nothing committed, nothing started"; exit 1; }
-# annotation planned for a species other than batch 3's means its final annotation is older than its inputs
-# (e.g. a re-curated genome): the scan would use it as it is, so the watcher is not started until that is settled
-awk '/^(local)?rule / { reason = "" } /^ *reason: / { reason = $0; sub(/^ *reason: /, "", reason) }
-     /^ *wildcards: species=/ { s = $2; sub(/^species=/, "", s); sub(/,$/, "", s); if (length(first[s]) == 0) first[s] = reason }
-     END { for (s in first) print s "\t" first[s] }' "$RUN/setup_dryrun.txt" \
-  | grep -v -E '^(Ipomoea_cairica|Fragaria_vesca_T2T)\b' > "$RUN/setup_redo.tsv"
-HOLD=""
-if [ -s "$RUN/setup_redo.tsv" ]; then
+if [ "$rc" -ne 0 ]; then
   HOLD=yes
-  log "WARNING: the dry run would also redo the annotation of $(wc -l < "$RUN/setup_redo.tsv") species already annotated:"
-  sed 's/^/   /' "$RUN/setup_redo.tsv" | cut -c1-220
+  tail -n 20 "$RUN/setup_dryrun.txt" | sed 's/^/   /'
+  log "WARNING: the dry run failed (above): the watcher would stop at the same point"
 fi
 
 log "== 4. commit + push (these paths only)"
 PATHS="workflow/rules/gene_scan.smk workflow/scripts/comparative/scan_proteome.py workflow/Snakefile profiles/slurm/config.yaml
-  config/gene_scan.csv config/gene_scan_species_tree.txt scripts/launchers/gene_scan_setup.sh scripts/launchers/launch_gene_scan.sh"
+  config/gene_scan.csv config/gene_scan_species_tree.txt scripts/launchers/gene_scan_setup.sh scripts/launchers/launch_gene_scan.sh
+  workflow/scripts/check_annotation_genome.py"
 git add $PATHS
-git commit -m "holocentricity gene scan: OrthoFinder v3 (declared species tree, one haplotype per species) and GENESPACE on 21 genomes (gene_scan.smk, config/gene_scan.csv)" -- $PATHS \
+git commit -m "gene scan setup: check each final annotation against its frozen genome (check_annotation_genome.py, every transcript) and dry-run as the watcher submits, in place of a whole-workflow dry run with default rerun triggers" -- $PATHS \
   && { git push || log "push failed: commit is local"; } || log "nothing to commit"
 
 log "== 5. watcher"
 if [ -n "$HOLD" ]; then
-  log "watcher NOT started: settle the species above first (re-annotate them, or tell Claude why their inputs are newer), then run this script again"
+  log "watcher NOT started: see the WARNING above (and $RUN/annotation_check.tsv); once settled, run this script again"
 elif [ -s "$RUN/watch.pid" ] && kill -0 "$(cat "$RUN/watch.pid")" 2> /dev/null; then
   log "the watcher is already running (pid $(cat "$RUN/watch.pid")): not started again"
 else
   nohup setsid bash scripts/launchers/launch_gene_scan.sh > "$RUN/watch.log" 2>&1 < /dev/null &
+  WPID=$!
   sleep 2
-  log "watcher started (pid $(cat "$RUN/watch.pid" 2> /dev/null)): $(cat "$RUN/S.waiting" "$RUN/S.blocked" 2> /dev/null | head -n 1)"
+  if [ -e logs/expansion3/A1.ok ]; then
+    log "watcher started (pid $WPID): batch 3 is annotated, so it submits within a few minutes"
+  else
+    log "watcher started (pid $WPID): it submits once logs/expansion3/A1.ok exists"
+  fi
 fi
 log "follow it from hpc09 any time:"
 echo "   cd $REPO; cat logs/gene_scan/S.* 2>/dev/null; tail -n 3 logs/gene_scan/watch.log; squeue -u \$USER -o '%i %j %T %M %R'"
