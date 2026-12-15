@@ -13,6 +13,7 @@ include: "rules/publish.smk"
 include: "rules/repeats.smk"
 include: "rules/comparative.smk"
 include: "rules/synteny.smk"
+include: "rules/gene_scan.smk"
 
 
 rule all:

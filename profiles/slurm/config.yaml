@@ -136,4 +136,18 @@ set-resources:
     cpus_per_task: 32
     mem_mb: 128000
     slurm_extra: "'--time=12:00:00 --exclude=hpc15'"
+  # gene scan (gene_scan.smk): OrthoFinder as orthofinder_trees / orthofinder above. GENESPACE's own OrthoFinder
+  # forks up to nCores (24) copies of its main process, so it too gets a whole big-memory node.
+  scan_orthofinder_trees:
+    cpus_per_task: 120
+    mem_mb: 900000
+    slurm_extra: "'--time=4-00:00:00 --exclusive --exclude=hpc04,hpc07,hpc08,hpc09,hpc15'"
+  scan_orthofinder:
+    cpus_per_task: 4
+    mem_mb: 900000
+    slurm_extra: "'--time=2-00:00:00 --exclusive --exclude=hpc04,hpc07,hpc08,hpc09,hpc15'"
+  scan_genespace_run:
+    cpus_per_task: 24
+    mem_mb: 900000
+    slurm_extra: "'--time=4-00:00:00 --exclusive --exclude=hpc04,hpc07,hpc08,hpc09,hpc15'"
 scheduler: greedy
