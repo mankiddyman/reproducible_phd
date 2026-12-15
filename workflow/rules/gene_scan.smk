@@ -179,11 +179,14 @@ rule scan_genespace_prep:
 rule scan_genespace_run:
     """GENESPACE v1.3.1 (module) over the scan's genomes, in its own working directory
     (results/comparative/gene_scan/genespace: bed/, peptide/, then GENESPACE's orthofinder/, syntenicHits/,
-    results/, riparian/ and the riparian PDFs). run_genespace.R as for the Droseraceae run."""
+    results/, riparian/ and the riparian PDFs). run_genespace.R as for the Droseraceae run.
+    The module is loaded by genespace_env.sh, which first sets up the module command: a Slurm job's shell may not
+    have it, and "module load genespace" failed in both attempts of the first run (2026-12-15)."""
     input:
         beds=expand(f"{SCAN}/genespace/bed/{{sp}}.bed", sp=SCAN_SPECIES),
         peps=expand(f"{SCAN}/genespace/peptide/{{sp}}.fa", sp=SCAN_SPECIES),
         script="workflow/scripts/comparative/run_genespace.R",
+        env="workflow/scripts/comparative/genespace_env.sh",
     output:
         done=f"{SCAN}/genespace/genespace.done",
     params:
@@ -204,15 +207,18 @@ rule scan_genespace_run:
         set -euo pipefail
         REPO_ROOT=$(pwd)
         LOG="$REPO_ROOT/{log}"; mkdir -p "$(dirname $LOG)"
-        module load genespace 2>/dev/null || {{ echo "cannot load the genespace module" > "$LOG"; exit 1; }}
+        echo "=== genespace, gene scan, $(date) ===" > "$LOG"
+        if . "{input.env}" >> "$LOG" 2>&1; then :; else
+            echo "cannot load the genespace module (messages above)" >> "$LOG"; exit 1
+        fi
         MCX="{params.mcscanx}"
         if [ -z "$MCX" ]; then
             MCX="${{MCSCANX_HOME:-}}"
             [ -z "$MCX" ] && MCX=$(dirname "$(command -v MCScanX 2>/dev/null || echo /nonexistent)")
         fi
-        [ -d "$MCX" ] || {{ echo "MCScanX path not found: '$MCX' (set config synteny.path2mcscanx)" > "$LOG"; exit 1; }}
-        {{ echo "=== genespace, gene scan, $(date) ==="; echo "wd=$REPO_ROOT/{params.wd}"; echo "mcscanx=$MCX"
-           echo "orthofinder=$(command -v orthofinder)"; echo "ref={params.ref} ids={params.ids} ploidy={params.ploidy}"; }} > "$LOG"
+        [ -d "$MCX" ] || {{ echo "MCScanX path not found: '$MCX' (set config synteny.path2mcscanx)" >> "$LOG"; exit 1; }}
+        {{ echo "wd=$REPO_ROOT/{params.wd}"; echo "mcscanx=$MCX"
+           echo "orthofinder=$(command -v orthofinder)"; echo "ref={params.ref} ids={params.ids} ploidy={params.ploidy}"; }} >> "$LOG"
         Rscript "{input.script}" "$REPO_ROOT/{params.wd}" "$MCX" {threads} "{params.ref}" "{params.ids}" "{params.ploidy}" >> "$LOG" 2>&1
         grep -q "=== genespace complete ===" "$LOG" || {{ echo "GENESPACE did not complete: see $LOG" >&2; exit 1; }}
         touch "{output.done}"
