@@ -43,7 +43,11 @@ cnt() { ls "$1" 2> /dev/null | grep -c "$2"; }
 # a step is done when its rule wrote its closing line (OrthoFinder writes Orthogroups.tsv long before it ends)
 step() { if grep -q "$2" "$G/$1.log" 2> /dev/null; then echo done; elif [ -e "$3" ]; then echo "started"; else echo "not yet"; fi; }
 echo "== outputs: OrthoFinder inputs $(cnt $OUT/orthofinder_input '\.fa$')/$NSP; GENESPACE beds $(cnt $OUT/genespace/bed '\.bed$')/$NSP, peptides $(cnt $OUT/genespace/peptide '\.fa$')/$NSP"
-echo "   OrthoFinder gene trees: $(step orthofinder_trees '=== orthofinder trees done' $OUT/orthofinder/Results_scan_trees); OrthoFinder from the trees: $(step orthofinder '=== orthofinder done' $OUT/orthofinder/Results_scan); GENESPACE: $([ -e $OUT/genespace/genespace.done ] && echo done || echo 'not done')"
+# GENESPACE: genespace.done holds its completion line, with the steps it skipped (run_genespace_scan.R)
+GSD="not done"; [ -e $OUT/genespace/genespace.done ] && GSD="done $(sed 's/^=== genespace complete === *//' $OUT/genespace/genespace.done)"
+NSK=$(grep -c 'SKIPPED' "$G/genespace.log" 2> /dev/null); NSK=${NSK:-0}
+[ "$NSK" -gt 0 ] && [ "$GSD" = "not done" ] && GSD="not done; $NSK step(s) skipped so far (grep SKIPPED $G/genespace.log)"
+echo "   OrthoFinder gene trees: $(step orthofinder_trees '=== orthofinder trees done' $OUT/orthofinder/Results_scan_trees); OrthoFinder from the trees: $(step orthofinder '=== orthofinder done' $OUT/orthofinder/Results_scan); GENESPACE: $GSD"
 for l in orthofinder_trees orthofinder genespace; do
   [ -s "$G/$l.log" ] && echo "   last line of $G/$l.log: $(tail -n 1 "$G/$l.log" | cut -c1-150)"
 done

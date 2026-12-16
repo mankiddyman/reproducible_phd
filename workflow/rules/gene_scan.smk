@@ -179,13 +179,17 @@ rule scan_genespace_prep:
 rule scan_genespace_run:
     """GENESPACE v1.3.1 (module) over the scan's genomes, in its own working directory
     (results/comparative/gene_scan/genespace: bed/, peptide/, then GENESPACE's orthofinder/, syntenicHits/,
-    results/, riparian/ and the riparian PDFs). run_genespace.R as for the Droseraceae run.
+    results/, riparian/, pangenes/ and the riparian PDFs). run_genespace_scan.R: run_genespace.R (the Droseraceae
+    run's script, unchanged) with each riparian plot and pan-gene set made in a child process, so that one that
+    crashes is skipped and listed instead of stopping the run: step 7 crashed (segfault in dbscan::frNN) at the
+    riparian plots with Oryza_sativa as reference in both attempts of round 2 (2026-12-15). Skipped steps:
+    genespace.done, the last line of the log and skipped_steps.txt in the working directory.
     The module is loaded by genespace_env.sh, which first sets up the module command: a Slurm job's shell may not
     have it, and "module load genespace" failed in both attempts of the first run (2026-12-15)."""
     input:
         beds=expand(f"{SCAN}/genespace/bed/{{sp}}.bed", sp=SCAN_SPECIES),
         peps=expand(f"{SCAN}/genespace/peptide/{{sp}}.fa", sp=SCAN_SPECIES),
-        script="workflow/scripts/comparative/run_genespace.R",
+        script="workflow/scripts/comparative/run_genespace_scan.R",
         env="workflow/scripts/comparative/genespace_env.sh",
     output:
         done=f"{SCAN}/genespace/genespace.done",
@@ -221,5 +225,6 @@ rule scan_genespace_run:
            echo "orthofinder=$(command -v orthofinder)"; echo "ref={params.ref} ids={params.ids} ploidy={params.ploidy}"; }} >> "$LOG"
         Rscript "{input.script}" "$REPO_ROOT/{params.wd}" "$MCX" {threads} "{params.ref}" "{params.ids}" "{params.ploidy}" >> "$LOG" 2>&1
         grep -q "=== genespace complete ===" "$LOG" || {{ echo "GENESPACE did not complete: see $LOG" >&2; exit 1; }}
-        touch "{output.done}"
+        # the completion line, with the steps skipped, if any
+        grep "=== genespace complete ===" "$LOG" | tail -n 1 > "{output.done}"
         """
