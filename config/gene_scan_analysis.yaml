@@ -1,0 +1,17 @@
+# Holocentricity gene scan, analysis settings (read by workflow/scripts/comparative/scan_events.py and scan_tiers.py).
+# Fixed before any counts are read: step 1 of the plan "Branch-level loss scan over seven origins, verified on
+# genomes", approved 2026-12-16 with these defaults.
+orthofinder: results/comparative/gene_scan/orthofinder/Results_scan
+roles: config/gene_scan.csv               # holo species per transition (role holo); the sister clade comes from the tree
+species_tree: config/gene_scan_species_tree.txt   # declared tree; OrthoFinder's rooted tree must have the same clades
+out: results/comparative/gene_scan/analysis
+# Droseraceae: the declared tree pairs D. regia with Dionaea, kept knowingly (ASTRAL q1 ~0.5); the Droseraceae
+# ancestor is read as monocentric, so T6 (regia) and T7 (paradoxa + scorpioides) are two origins.
+# T6 mixes annotation tracks (BRAKER+RNA regia, ANNEVO Dionaea): accepted; it biases against calling regia losses.
+candidate_tier: {min_holo_losses: 3, max_mono_losses: 1}
+conserved_in_mono: {max_absent: 1}        # present in all but at most one monocentric genome (10 of 11)
+family_alpha: [0.001, 0.0001]             # thresholds of the rate-adjusted genome-wide test (scan_tiers.py)
+runs:
+  main: {leave_out: []}
+  without_morus: {leave_out: [Morus_notabilis]}                            # T5 drops out
+  without_atypical_mono: {leave_out: [Chamaelirium_luteum, Juncus_effusus]}  # T2 and T3 drop out; T4's sister = Luzula
