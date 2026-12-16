@@ -6,7 +6,10 @@ For every candidate family (candidates.tsv of scan_events.py) and every transiti
 branch, proteins of the family from mono-sister and outgroup species are aligned with miniprot (spliced
 protein-to-genome alignment, settings of tpxl6_miniprot.sh) to the whole assembly of each holo species of that
 transition: the chromosomes with every haplotype (_chr.fa) and the unplaced sequences (_unplaced.fa of our own
-genomes, _debris.fa of imported ones). The outgroup proteins are also aligned to one mono-sister genome, where the
+genomes, _debris.fa of imported ones). An unplaced/debris file is skipped only when it is a copy of _chr.fa (the
+import bug fixed on 2026-12-15 left whole assemblies there): when at least half of the _chr.fa sequences reappear in
+it with the same length. File size does not decide: Chionographis' _debris.fa is its second haplotype, 96% of
+_chr.fa, and is searched. The outgroup proteins are also aligned to one mono-sister genome, where the
 family is annotated: the identity they reach at that annotated gene is the yardstick for an ortholog at that distance.
 
 Terms
@@ -28,7 +31,8 @@ Terms
                   CENH3-query hit is set aside as an H3 gene when a canonical H3 (also aligned) scores higher on
                   at least half of its coding segments, as with TPXL6's paralog in tpxl6_miniprot_summary.R (an
                   alignment that only touches it, such as an H3 joined to one CENH3 exon 6 kb away, does not count).
-                  Found = >= 30% of the protein aligned.
+                  Found = >= 30% of the protein aligned. Limitation: a CENH3 alignment that miniprot joins to
+                  an H3 gene a few kb away can be reported at that H3 (found/not found stays right).
                   Reported per genome, not used to void calls: from Arabidopsis a miss can mean the protein is too
                   far for miniprot's seeds rather than absent (step 5 searches with closer proteins); the control
                   families above test the very search used for the candidates and are the gate
@@ -92,7 +96,7 @@ MIN_COV_ORTHO = 0.2          # an ortholog-like hit covers at least this share o
 DELTA_MIN, DELTA_DEFAULT = 0.10, 0.15
 CONTROL_OK = 0.8             # share of control families a genome must show at their own annotated gene
 CONTROL_COV = 0.5            # a control counts as found with at least this query coverage
-EXTRA_MAX_RATIO = 0.5        # an unplaced/debris file larger than this share of _chr.fa is taken for a copy
+COPY_SHARE = 0.5             # an unplaced/debris file holding >= this share of the _chr.fa lengths is a copy
 MP_ARGS = ["--gff", "--outs=0.3", "-p", "0.3"]
 MP_PASSES = (("", []), (".g10k", ["-G", "10k"]), (".g2k", ["-G", "2k"]))   # max intron 200 kb (default), 10, 2 kb
 NAMED = (("CENH3", "AT1G01370"), ("NDC80", "AT3G54630"))      # the plan's named controls (Arabidopsis loci)
@@ -173,6 +177,35 @@ def read_fasta(path, want=None):
     if cur is not None:
         out[cur] = "".join(buf)
     return out
+
+
+def seq_lengths(path):
+    """[(name, length)] of a FASTA, from its .fai when that is newer than the FASTA"""
+    fai = path + ".fai"
+    if os.path.exists(fai) and os.path.getmtime(fai) >= os.path.getmtime(path):
+        with open(fai) as fh:
+            return [(f[0], int(f[1])) for f in (x.split("\t") for x in fh) if len(f) > 1]
+    out, name, n = [], None, 0
+    with open(path, "rb") as fh:
+        for line in fh:
+            if line[:1] == b">":
+                if name is not None:
+                    out.append((name, n))
+                w = line[1:].split()
+                name, n = (w[0].decode() if w else ""), 0
+            else:
+                n += len(line.rstrip())
+    if name is not None:
+        out.append((name, n))
+    return out
+
+
+def extra_is_copy(chr_fa, extra_fa):
+    """-> (copy?, _chr.fa sequences whose length reappears in the extra file, _chr.fa sequences)"""
+    cl = [n for _, n in seq_lengths(chr_fa)]
+    el = set(n for _, n in seq_lengths(extra_fa))
+    same = sum(1 for n in cl if n in el)
+    return (bool(cl) and same >= COPY_SHARE * len(cl)), same, len(cl)
 
 
 # ------------------------------------------------------------------------------------------------ tree
@@ -393,8 +426,8 @@ def cmd_prepare(a, cfg):
     print("named controls, aligned to every genome searched: " + "; ".join(notes))
     for sp, chr_fa, extra, n, cb, eb, rx in grows:
         note = "" if chr_fa else "   GENOME MISSING"
-        if extra and cb and eb > EXTRA_MAX_RATIO * cb:
-            note += f"   {os.path.basename(extra)} is {eb / cb:.0%} of _chr.fa: taken for a copy, not searched"
+        if extra and cb and eb > COPY_SHARE * cb:
+            note += f"   {os.path.basename(extra)} is {eb / cb:.0%} of _chr.fa: checked for being a copy when searched"
         print(f"  {sp:<26} {n:>5} queries   _chr.fa {cb / 1e6:>8.0f} MB   extra {eb / 1e6:>6.0f} MB{note}")
     print(f"written: {gc}/queries.tsv, queries/, genomes.tsv")
 
@@ -418,12 +451,13 @@ def cmd_search(a, cfg):
     parts = [("chr", g["chr_fa"])]
     extra_note = "none"
     if g["extra_fa"]:
-        cb, eb = int(g["chr_bytes"]), int(g["extra_bytes"])
-        if eb > EXTRA_MAX_RATIO * cb:
-            extra_note = f"skipped ({os.path.basename(g['extra_fa'])} is {eb / max(cb, 1):.0%} of _chr.fa)"
+        copy, same, n = extra_is_copy(g["chr_fa"], g["extra_fa"])
+        if copy:
+            extra_note = (f"skipped ({os.path.basename(g['extra_fa'])} repeats {same} of the {n} _chr.fa sequence "
+                          f"lengths: a copy)")
         else:
             parts.append(("extra", g["extra_fa"]))
-            extra_note = f"searched ({os.path.basename(g['extra_fa'])})"
+            extra_note = f"searched ({os.path.basename(g['extra_fa'])}; {same} of the {n} _chr.fa lengths in it)"
     q = os.path.join(gc, "queries", f"{a.species}.faa")
     t0 = time.time()
     with open(log, "w") as lf:

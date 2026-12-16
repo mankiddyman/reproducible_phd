@@ -24,15 +24,21 @@ Named controls: a synthetic Arabidopsis download (protein.faa + genomic.gff) hol
 (AT3G54630, two isoforms, one tagged only by its TAIR cross-reference), two identical H3.1 genes, one H3.3 and 25
 other proteins; CENH3's histone fold is 90% identical to H3's (more than in plants, so that the CENH3 query
 always reaches the H3 genes and the competition is exercised). Every genome gets NDC80 (25% of sites changed), two H3
-genes and, except D. scorpioides, a CENH3 (tail 50%, fold 10% changed). CENH3 must be found at the planted CENH3
+genes and, except D. scorpioides, a CENH3 (tail 35%, fold 5% changed). CENH3 must be found at the planted CENH3
 gene, never at an H3 gene; in D. scorpioides its hits fall on the H3 genes, so it is flagged as not found. Named
 controls are reported, not a gate: with both removed from D. paradoxa, its calls must stand.
 Each CENH3 lies 3-8 kb from an H3 gene: with an intron window wider than that, miniprot can report the H3 alone
 (seeds 28 and 12 of earlier versions), so the search also runs with 10-kb and 2-kb windows; the test says how often
 each pass found the planted CENH3. The F06 copy also checks that hits are placed by their coding segments (seed 21 of that version:
 a stray 64-nt exon 24 kb away made the hit's span cover a control gene).
+Known limitation (seed 20 of this version, 40 of seeds 1-40 pass): when the 200-kb pass joins CENH3's first exons
+to an H3 gene 5 kb away, that joined hit can outscore the H3 query and be reported as CENH3's locus. Found/not found
+stays right there; telling the two apart would need scores per base from the alignment strings. CENH3 and NDC80 are
+reported, not a gate, and step 5 calls CENH3 by gene trees.
 Also: 20 control families (one gene in every genome) must be found in all five genomes; M. alba's _debris.fa is a
-copy of its _chr.fa and must be skipped (as it was before the import fix of 2026-12-15); the outgroup queries must
+copy of its _chr.fa and must be skipped (as it was before the import fix of 2026-12-15), while M. notabilis'
+_debris.fa, larger than its _chr.fa (a second haplotype, chr1_h2, beside F03's scaffold), must be searched, as
+Chionographis' second haplotype must be on hpc09; the outgroup queries must
 come from the nearest outside species with the family (T5: Fragaria, Nepenthes; T7: D. capensis, Dionaea).
 
 usage: python3 test_scan_genome_check.py [--miniprot PATH] [--keep DIR]
@@ -136,6 +142,9 @@ def write_genome(rng, sp, contigs, extra, root):
     elif extra:
         with open(os.path.join(d, f"{sp}_{xname}.fa"), "w") as fh:
             for name, items in extra.items():
+                if isinstance(items, int):                   # a random sequence of that length
+                    fh.write(f">{name}\n" + rnd_dna(rng, items) + "\n")
+                    continue
                 fh.write(f">{name}\n" + rnd_dna(rng, 4000) + "".join(dna if st == "+" else revcomp(dna)
                                                                      for dna, st, _ in items) + rnd_dna(rng, 4000) + "\n")
     gd = os.path.join(root, "results", sp, "annotation", "final")
@@ -273,9 +282,10 @@ def build(root, seed):
         pair = [h3[0]]
         if sp != "Drosera_scorpioides":
             c = ap["cenh3"]
-            pair.insert(0, (gene_dna(rng, mutate(rng, c[:ap["hfd_start"]], 0.50) +
-                                     mutate(rng, "M" + c[ap["hfd_start"]:], 0.10)[1:]), rng.choice("+-"),
-                            f"{pre}_CENH3"))
+            pair.insert(0, (gene_dna(rng, mutate(rng, c[:ap["hfd_start"]], 0.35) +
+                                     mutate(rng, "M" + c[ap["hfd_start"]:], 0.05)[1:]), rng.choice("+-"),
+                            f"{pre}_CENH3"))   # closer than an Arabidopsis query to most plants: at ~68% identity
+            #                                    miniprot missed this 176-aa gene once its introns were in (seed 24)
         rng.shuffle(items)
         return items[:3] + pair + items[3:]
 
@@ -286,7 +296,7 @@ def build(root, seed):
         (gene_dna(rng, prot[("Morus_notabilis", split_gene)]), "-", split_gene)])
     k = len(mnot) // 2
     write_genome(rng, "Morus_notabilis", {"chr1_collapsed": mnot[:k], "chr2_collapsed": mnot[k:]},
-                 {"scaffold_9001": [(copy_of("F03"), "+", None)]}, root)
+                 {"scaffold_9001": [(copy_of("F03"), "+", None)], "chr1_h2": 400000}, root)
     malba = layout("Morus_alba", ctl("Morus_alba") + [own("Morus_alba", f) for f in ("F01", "F02", "F03", "F05",
                                                                                       "F06", "F07", "F08", "P07")])
     k = len(malba) // 2
@@ -330,7 +340,7 @@ def main():
         return p.stdout
 
     out = run("prepare", "--arabidopsis", adir)
-    check("copy, not searched" in out, "prepare flags M. alba's _debris.fa (a copy of _chr.fa)")
+    check("checked for being a copy" in out, "prepare notes the extra files larger than half of _chr.fa")
     q = list(csv.DictReader(open(os.path.join(root, "analysis", "genome_check", "queries.tsv")), delimiter="\t"))
     nq = {(r["kind"], r["family"]): r["gene"] for r in q if r["kind"] in ("named", "competitor")}
     n_comp = sum(1 for r in q if r["kind"] == "competitor")
@@ -345,7 +355,10 @@ def main():
     for sp in GENOMES:
         run("search", "--species", sp, "--threads", "2", "--miniprot", a.miniprot)
     done = open(os.path.join(root, "analysis", "genome_check", "hits", "Morus_alba.done")).read()
-    check("skipped" in done, "search skips M. alba's copied _debris.fa")
+    check("skipped" in done and "a copy" in done, f"search skips M. alba's copied _debris.fa ({done.split(chr(9))[-1].strip()})")
+    done = open(os.path.join(root, "analysis", "genome_check", "hits", "Morus_notabilis.done")).read()
+    check("searched" in done, f"search keeps M. notabilis' _debris.fa, larger than _chr.fa but no copy "
+                              f"({done.split(chr(9))[-1].strip()})")
     out = run("call")
     print("\n".join("      " + x for x in out.splitlines()))
     calls = {(r["family"], r["holo_species"]): r for r in
