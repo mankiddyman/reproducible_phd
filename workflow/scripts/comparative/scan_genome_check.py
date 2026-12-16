@@ -58,7 +58,14 @@ Verdict per family x transition x holo species, from the outgroup-query hits:
   check gene tree  else an ortholog-like hit at a gene of another family (case 9): step 5's gene trees decide
   remnant          else an ortholog-like disrupted or partial copy (cases 4, 6): no working gene, the loss holds
   loss holds       no hit, or hits only well below the yardstick (paralogs; case 1)
-  undetermined     the genome's detection control failed, or no outgroup query reached the yardstick gene
+  undetermined     the genome's detection control failed, or neither route below could decide
+Where no outgroup query finds the family's gene even in the mono sister (no yardstick: the nearest outgroup carrying
+the family is too far for miniprot, as for most monocot pairs on hpc09), the same rules run on the mono sister's own
+proteins (sister queries), with a yardstick from the pair's control families: the control proteins of the mono
+sister (the first sister species in config order) are aligned to each holo genome too, and a sister-query hit is
+ortholog-like when its identity is at least the lowest of those control identities minus 0.20 (a wide margin: a
+family evolving faster than the controls must still count, and a too-strict cut would call false losses). These
+verdicts start their reason with "sister query:".
 Per family and transition: rejected if any holo species is, else check, else undetermined, else verified.
 
 Subcommands (run from the repository root):
@@ -101,6 +108,8 @@ MP_ARGS = ["--gff", "--outs=0.3", "-p", "0.3"]
 MP_PASSES = (("", []), (".g10k", ["-G", "10k"]), (".g2k", ["-G", "2k"]))   # max intron 200 kb (default), 10, 2 kb
 NAMED = (("CENH3", "AT1G01370"), ("NDC80", "AT3G54630"))      # the plan's named controls (Arabidopsis loci)
 NAMED_COV = 0.3              # a named control counts as found with at least this share of the protein aligned
+NAMED_ID = 0.3               # ... and at least this identity (a 22% alignment over a third of NDC80 is no evidence)
+SISTER_DELTA = 0.20          # sister-query yardstick: lowest control identity sister -> holo, minus this
 H3_START, H3_LEN = "MARTKQTARKST", (130, 140)                  # canonical H3 (H3.1, H3.3): CENH3's competitor
 ARABIDOPSIS = "/netscratch/dep_mercier/grp_marques/Aaryan/external_genomes/_queries/Arabidopsis_thaliana_GCF_000001735.4"
 PROTEINS = "results/comparative/gene_scan/orthofinder_input/{sp}.fa"
@@ -366,10 +375,13 @@ def cmd_prepare(a, cfg):
             plan.append(("candidate", f, t, "outgroup", sp, list(H) + ([yard] if yard else []), yard))
     for t in lost_ts:
         near = [sp for ring in rings[t] for sp in sorted(ring, key=lambda x: rank.get(x, 999))]
+        ys = next((x for x in order if x in trans[t]["sister"]), None)       # the mono sister, in config order
         for c in controls:
             sp = next((x for x in near if groups.get(c, {}).get(x)), None)
             if sp:
                 plan.append(("control", c, t, "control", sp, trans[t]["holo"] + trans[t]["sister"], ""))
+            if ys and groups.get(c, {}).get(ys):          # calibrates the sister queries of this pair
+                plan.append(("control_sister", c, t, "control", ys, list(trans[t]["holo"]), ys))
     for kind, f, t, role, sp, targets, yard in plan:
         want[sp].update(groups.get(f, {}).get(sp, []))
     seqs = {}
@@ -663,15 +675,35 @@ def cmd_call(a, cfg):
                 ident[(q["transition"], q["family"], sp)] = h["identity"]
             crow.append([sp, q["transition"], q["family"], q["species"], int(ok),
                          f"{h['identity']:.3f}" if h else "", f"{h['qcov']:.2f}" if h else "", h["call"] if h else ""])
+    det_ok = {sp: (sum(v) / len(v) >= CONTROL_OK) if v else False for sp, v in found.items()}
+    sis_id = collections.defaultdict(list)                # (transition, holo species) -> control identities
+    for qid, q in Q.items():
+        if q["kind"] != "control_sister":
+            continue
+        for sp in q["targets"].split(","):
+            if sp not in done:
+                continue
+            h = at_own_gene(sp, qid, q["family"])
+            ok = bool(h) and h["qcov"] >= CONTROL_COV
+            if ok:
+                sis_id[(q["transition"], sp)].append(h["identity"])
+            crow.append([sp, q["transition"], q["family"], q["species"] + " (sister)", int(ok),
+                         f"{h['identity']:.3f}" if h else "", f"{h['qcov']:.2f}" if h else "", h["call"] if h else ""])
     write_tsv(os.path.join(gc, "controls.tsv"),
               ["genome", "transition", "family", "query_species", "found", "identity", "qcov", "call"], crow)
-    det_ok = {sp: (sum(v) / len(v) >= CONTROL_OK) if v else False for sp, v in found.items()}
+    sis_thr = {k: min(v) - SISTER_DELTA for k, v in sis_id.items() if len(v) >= 3}
 
     def delta(t, h_sp, s_sp):
         d = [ident[(t, f, s_sp)] - ident[(t, f, h_sp)] for (tt, f, sp) in ident
              if tt == t and sp == h_sp and (t, f, s_sp) in ident]
         return (max(DELTA_MIN, quantile(d, 0.95)), len(d)) if len(d) >= 5 else (DELTA_DEFAULT, len(d))
 
+    if sis_id:
+        say(f"sister-query yardsticks (mono sister's control proteins at the holo genome's own gene; lowest identity "
+            f"minus {SISTER_DELTA:.2f}):")
+        for (t, sp), v in sorted(sis_id.items()):
+            say(f"  {t} {sp:<26} {len(v)} controls, identity {min(v):.2f}-{max(v):.2f}, yardstick "
+                + (f"{sis_thr[(t, sp)]:.2f}" if (t, sp) in sis_thr else "none (fewer than 3)"))
     say("detection controls (found at their own annotated gene, coverage >= 0.5):")
     for sp in sorted(found):
         v = found[sp]
@@ -687,7 +719,7 @@ def cmd_call(a, cfg):
             hs = hits.get((sp, qid), [])
             kept = [h for h in hs if name != "CENH3" or not any(
                 c["score"] > h["score"] and cds_shared(c, h) >= 0.5 * cds_len(h) for c in comp)]
-            good = [h for h in kept if h["qcov"] >= NAMED_COV]
+            good = [h for h in kept if h["qcov"] >= NAMED_COV and h["identity"] >= NAMED_ID]
             b = max(good or kept, key=lambda h: h["score"]) if (good or kept) else None
             named_found[sp][name] = (bool(good), b, len(hs) - len(kept))
             nrow.append([sp, name, Q[qid]["gene"], int(bool(good)), f"{b['identity']:.3f}" if b else "",
@@ -701,7 +733,7 @@ def cmd_call(a, cfg):
         say("named controls (CENH3, NDC80): NOT RUN, no Arabidopsis queries in queries.tsv")
     else:
         say(f"named controls ({', '.join(n for n, _ in named_q)}; found = >= {NAMED_COV:.0%} of the Arabidopsis protein "
-            f"aligned; a CENH3-query hit where an H3 scores higher on most of it is set aside as an H3 gene):")
+            f"aligned at >= {NAMED_ID:.0%} identity; a CENH3-query hit where an H3 scores higher on most of it is set aside as an H3 gene):")
         for sp in sorted(named_found):
             v = named_found[sp]
             parts = [f"{n} " + (f"found, identity {b['identity']:.2f}, coverage {b['qcov']:.2f}" if ok else
@@ -713,6 +745,23 @@ def cmd_call(a, cfg):
             say(f"  {sp:<26} " + "; ".join(parts) + flag)
 
     # verdicts
+    def decide(ortho, best_any, prefix=""):
+        """ortholog-like hits -> (verdict, reason, best hit)"""
+        present = [h for h in ortho if h["call"] == "intact" and h["place"] not in ("other family", "own family")]
+        other = [h for h in ortho if h["place"] in ("other family", "own family")]
+        if present:
+            best = max(present, key=lambda h: h["score"])
+            return "loss rejected", prefix + f"intact copy, {best['place']}", best
+        if other:
+            best = max(other, key=lambda h: h["score"])
+            return "check gene tree", prefix + f"ortholog-like hit on {best['gene']} of {best['gene_family']}", best
+        if ortho:
+            best = max(ortho, key=lambda h: h["score"])
+            return "remnant", prefix + f"{best['call']} copy, {best['place']}", best
+        return "loss holds", prefix + ("no hit" if best_any is None else
+                                       f"best hit identity {best_any['identity']:.2f}, below the yardstick minus delta"), None
+
+    n_sister = 0
     by_ft = collections.defaultdict(list)
     for qid, q in Q.items():
         if q["kind"] == "candidate":
@@ -742,26 +791,23 @@ def cmd_call(a, cfg):
                         dh = d / min(1.0, h["qcov"]) ** 0.5 if h["qcov"] > 0 else d
                         if y is not None and h["identity"] >= y - dh and h["qcov"] >= MIN_COV_ORTHO:
                             ortho.append(dict(h, yard=y, delta=dh))
-                present = [h for h in ortho if h["call"] == "intact" and h["place"] not in ("other family", "own family")]
-                other = [h for h in ortho if h["place"] in ("other family", "own family")]
                 if not det_ok.get(hsp, False):
                     v, why, best = "undetermined", "detection control failed in this genome", None
-                elif all(y is None for y in yard.values()):
-                    v, why, best = "undetermined", "no outgroup query found the family's gene in the sister genome", None
-                elif present:
-                    best = max(present, key=lambda h: h["score"])
-                    v, why = "loss rejected", f"intact copy, {best['place']}"
-                elif other:
-                    best = max(other, key=lambda h: h["score"])
-                    v, why = "check gene tree", f"ortholog-like hit on {best['gene']} of {best['gene_family']}"
-                elif ortho:
-                    best = max(ortho, key=lambda h: h["score"])
-                    v, why = "remnant", f"{best['call']} copy, {best['place']}"
+                elif not all(y is None for y in yard.values()):
+                    v, why, best = decide(ortho, best_any)
+                elif (t, hsp) in sis_thr and sisq:       # no yardstick for the outgroup queries: the sister route
+                    thr, sortho, sbest = sis_thr[(t, hsp)], [], None
+                    for q in sisq:
+                        for h in hits.get((hsp, q["query"]), []):
+                            if sbest is None or h["score"] > sbest["score"]:
+                                sbest = h
+                            if h["identity"] >= thr and h["qcov"] >= MIN_COV_ORTHO:
+                                sortho.append(dict(h, yard=thr, delta=SISTER_DELTA))
+                    v, why, best = decide(sortho, sbest, "sister query: ")
+                    n_sister += 1
                 else:
-                    best = None
-                    v = "loss holds"
-                    why = "no hit" if best_any is None else \
-                        f"best hit identity {best_any['identity']:.2f}, below the yardstick minus delta"
+                    v, why, best = ("undetermined", "no outgroup query found the family's gene in the sister genome, "
+                                    "and no sister-query yardstick", None)
             sb = None
             for q in sisq:
                 for h in hits.get((hsp, q["query"]), []):
@@ -795,6 +841,7 @@ def cmd_call(a, cfg):
     write_tsv(os.path.join(gc, "families.tsv"),
               ["family", "k_holo_checked", "checked_in", "k_verified", "verified_in", "rejected_in", "check_tree_in",
                "undetermined_in", f"still_candidate_ge{kmin}"], frows)
+    say(f"holo-genome calls decided by the sister route (no outgroup yardstick): {n_sister}")
     say("per transition: family losses verified / rejected / to check by gene tree / undetermined")
     for t in sorted(tcount):
         c = tcount[t]

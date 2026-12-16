@@ -19,6 +19,9 @@ Planted (holo genome; expected verdict; figure case):
   F07 Mnot: only a paralog (50% of sites changed), annotated in another family     loss holds            1
   F08 Mnot: ortholog-like gene annotated in another family                        check gene tree       9
   F09 scorpioides: copy with an in-frame stop on hap1; paradoxa: nothing         remnant / loss holds  6
+  F10 Mnot: intact copy, not annotated; every copy outside the Morus pair is far  loss rejected         8
+      (75% of sites changed), so no outgroup query finds M. alba's gene: decided by the sister route
+  F11 as F10, nothing in Mnot                                                     loss holds            1
 D. binata's proteome is named by transcript (gene id + .t1), as a proteome can be: its genes must still be matched.
 Named controls: a synthetic Arabidopsis download (protein.faa + genomic.gff) holds CENH3 (AT1G01370), NDC80
 (AT3G54630, two isoforms, one tagged only by its TAIR cross-reference), two identical H3.1 genes, one H3.3 and 25
@@ -215,6 +218,14 @@ def build(root, seed):
         for sp in species:
             if sp not in gone:
                 add(f, sp, mutate(rng, anc[f], 0.10))
+    far = {"F10": holo5, "F11": holo5}                            # outgroup copies too far for miniprot
+    for f in sorted(far):
+        anc[f] = "M" + "".join(rng.choice(AA) for _ in range(rng.randint(300, 420)))
+        for sp in species:
+            if sp == "Morus_alba":
+                add(f, sp, mutate(rng, anc[f], 0.10))
+            elif sp != "Morus_notabilis":
+                add(f, sp, mutate(rng, anc[f], 0.75))
     anc["P07"] = mutate(rng, anc["F07"], 0.50)                    # F07's paralog family (not in rice, so it
     for sp in species:                                             # cannot be drawn as a control family)
         if sp != "Oryza_sativa":
@@ -249,7 +260,7 @@ def build(root, seed):
         fh.write("T7\tDrosera_paradoxa,Drosera_scorpioides\tDrosera_binata\tN2\tDrosera_capensis\n")
     with open(os.path.join(an, "candidates.tsv"), "w") as fh:
         fh.write("family\tk_holo\tholo_lost_in\tk_mono\tmono_lost_in\tn_informative\tconserved_in_mono\tmembers\n")
-        for f, gone in lost.items():
+        for f, gone in list(lost.items()) + list(far.items()):
             ts = ",".join(t for t, h in (("T5", holo5), ("T7", holo7)) if h <= gone)
             fh.write(f"{f}\t{len(ts.split(','))}\t{ts}\t0\t\t7\t1\t\n")
     with open(os.path.join(an, "genes.tsv"), "w") as fh:
@@ -292,13 +303,14 @@ def build(root, seed):
     ctl = lambda sp: [own(sp, c) for c in controls]   # noqa: E731
     mnot = layout("Morus_notabilis", ctl("Morus_notabilis") + [
         (copy_of("F02"), "+", None), (copy_of("F05", frameshift=True), "-", None),
-        (copy_of("F06", start_frac=0.55), "+", None), own("Morus_notabilis", "P07"),
+        (copy_of("F06", start_frac=0.55), "+", None), own("Morus_notabilis", "P07"), (copy_of("F10"), "-", None),
         (gene_dna(rng, prot[("Morus_notabilis", split_gene)]), "-", split_gene)])
     k = len(mnot) // 2
     write_genome(rng, "Morus_notabilis", {"chr1_collapsed": mnot[:k], "chr2_collapsed": mnot[k:]},
                  {"scaffold_9001": [(copy_of("F03"), "+", None)], "chr1_h2": 400000}, root)
     malba = layout("Morus_alba", ctl("Morus_alba") + [own("Morus_alba", f) for f in ("F01", "F02", "F03", "F05",
-                                                                                      "F06", "F07", "F08", "P07")])
+                                                                                      "F06", "F07", "F08", "P07",
+                                                                                      "F10", "F11")])
     k = len(malba) // 2
     write_genome(rng, "Morus_alba", {"chr1_collapsed": malba[:k], "chr2_collapsed": malba[k:]}, "copy", root)
     for sp, extra_items in (("Drosera_paradoxa", [(copy_of("F04"), "+", "Dpa_h2_F04")]),
@@ -369,7 +381,8 @@ def main():
             ("F04", "Drosera_scorpioides"): "loss holds", ("F05", "Morus_notabilis"): "remnant",
             ("F06", "Morus_notabilis"): "remnant", ("F07", "Morus_notabilis"): "loss holds",
             ("F08", "Morus_notabilis"): "check gene tree", ("F09", "Drosera_paradoxa"): "loss holds",
-            ("F09", "Drosera_scorpioides"): "remnant"}
+            ("F09", "Drosera_scorpioides"): "remnant", ("F10", "Morus_notabilis"): "loss rejected",
+            ("F11", "Morus_notabilis"): "loss holds"}
     for key, v in want.items():
         r = calls.get(key, {})
         check(r.get("verdict") == v, f"{key[0]} in {key[1]}: {v} (got {r.get('verdict')}: {r.get('reason')}; "
@@ -380,6 +393,10 @@ def main():
                      ("F03", "Morus_notabilis"): "not in input (unplaced)",
                      ("F04", "Drosera_paradoxa"): "not in input (annotated, not used)"},
           f"rejected copies placed as cases 8, 10, 10 ({list(places.values())})")
+    sis = {k: calls[k]["reason"] for k in [("F10", "Morus_notabilis"), ("F11", "Morus_notabilis")] if k in calls}
+    oth = [r["reason"] for k, r in calls.items() if k[0] not in ("F10", "F11") and r["reason"].startswith("sister")]
+    check(len(sis) == 2 and all(x.startswith("sister query: ") for x in sis.values()) and not oth,
+          f"F10 and F11 decided by the sister route, no other call ({list(sis.values())}, {len(oth)} others)")
     check(calls[("F05", "Morus_notabilis")]["call"] == "disrupted" and calls[("F06", "Morus_notabilis")]["call"]
           == "partial", "remnants called disrupted (frameshift) and partial (truncated)")
     fam = {r["family"]: r for r in
