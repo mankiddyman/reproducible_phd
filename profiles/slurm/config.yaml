@@ -132,10 +132,13 @@ set-resources:
     mem_mb: 8000
     cpus_per_task: 4
     slurm_extra: "'--time=02:00:00 --exclude=hpc15'"
+  # compleasm (qc.smk) keeps off the nodes that refuse to commit memory for forks: 16 of the 18 failed compleasm
+  # jobs of 2026-12-15/16 ran on hpc04 and the other 2 on hpc09; on hpc04 the 2011 Fragaria died at os.fork with
+  # Errno 12 (Cannot allocate memory). Same exclusions as OrthoFinder above.
   compleasm_frozen:
     cpus_per_task: 32
     mem_mb: 128000
-    slurm_extra: "'--time=12:00:00 --exclude=hpc15'"
+    slurm_extra: "'--time=12:00:00 --exclude=hpc04,hpc07,hpc08,hpc09,hpc15'"
   # gene scan (gene_scan.smk): OrthoFinder as orthofinder_trees / orthofinder above. GENESPACE's own OrthoFinder
   # forks up to nCores (24) copies of its main process, so it too gets a whole big-memory node.
   scan_orthofinder_trees:
