@@ -13,7 +13,8 @@
 #               config/genespace.csv (Nepenthes: dominant subgenome only, as there).
 # config/gene_scan_species_tree.txt: the declared species tree, rooted between monocots and eudicots (orders after
 # APG IV; Droseraceae from the MCMCtree dating trees). OrthoFinder gets it with -s in place of the STAG/STRIDE tree
-# it would infer (the 28-species run rooted on D. scorpioides).
+# it would infer (the 28-species run rooted on D. scorpioides), in its second job started with -fst: with -fgt,
+# OrthoFinder 3.1.5 ignores -s (rule scan_orthofinder says more).
 #
 # OrthoFinder runs as two whole-node jobs, for the reason comparative.smk gives (STRIDE's forked workers could not
 # commit memory in one 120-thread job). GENESPACE runs its own OrthoFinder v2.5.5 with nCores = threads; 24 keeps
@@ -96,11 +97,19 @@ rule scan_orthofinder_trees:
 
 rule scan_orthofinder:
     """OrthoFinder v3 from the gene trees with the declared species tree (-s): rooted gene trees, orthologues,
-    HOGs and all result files in Results_scan/. If OrthoFinder does not complete with -s, it runs again with its
-    own STRIDE-rooted tree, and the log says so in its last line."""
+    HOGs and all result files in Results_scan/. Started with -fst (from the gene trees, with a species tree), not
+    -fgt: with -fgt, OrthoFinder 3.1.5 ignores -s, takes its own unrooted STAG tree as the rooted species tree,
+    skips STRIDE, and still logs "OrthoFinder run completed". That happened to this rule's first run (2026-12-15:
+    HOGs on a tree whose top was a three-way split at D. binata; found by scan_events.py's tree check on
+    2026-12-16) and was reproduced on OrthoFinder's example data, where -fst with -s gave the same orthogroups,
+    HOGs at every node, orthologue pairs and duplication events as a run from the FASTA files with -s.
+    The job fails unless the rooted species tree OrthoFinder wrote has the declared tree's clades
+    (check_species_tree.py). There is no fallback to OrthoFinder's own tree: the scan's branch events need the
+    declared root."""
     input:
         trees=f"{SCAN}/orthofinder/Results_scan_trees",
         tree=SCAN_TREE,
+        check="workflow/scripts/comparative/check_species_tree.py",
     output:
         orthogroups=f"{SCAN}/orthofinder/Results_scan/Orthogroups/Orthogroups.tsv",
     params:
@@ -122,21 +131,16 @@ rule scan_orthofinder:
             > "$(dirname {log})/node_memory.txt"
         # an earlier attempt's results must go: OrthoFinder would write Results_scan_1 next to them
         rm -rf "{params.resdir}"
-        orthofinder -fgt "{input.trees}" -s "{input.tree}" \
+        # OrthoFinder exits 0 even when it fails, so its own completion line and the tree check decide
+        orthofinder -fst "{input.trees}" -s "{input.tree}" \
             -t {threads} -a {threads} -n "{params.name}" \
             > "{log}" 2>&1 || true
-        if grep -q "OrthoFinder run completed" "{params.resdir}/Log.txt" 2> /dev/null; then
-            echo "=== orthofinder done with the declared species tree ({input.tree}) ===" >> "{log}"
-        else
-            echo "=== not completed with -s {input.tree} (above); again with OrthoFinder's own rooted tree ===" >> "{log}"
-            rm -rf "{params.resdir}"
-            orthofinder -fgt "{input.trees}" \
-                -t {threads} -a {threads} -n "{params.name}" \
-                >> "{log}" 2>&1 || true
-            grep -q "OrthoFinder run completed" "{params.resdir}/Log.txt" 2> /dev/null \
-                || {{ echo "OrthoFinder did not complete: see {log}" >&2; exit 1; }}
-            echo "=== orthofinder done WITHOUT the declared species tree (own STRIDE rooting) ===" >> "{log}"
-        fi
+        grep -q "OrthoFinder run completed" "{params.resdir}/Log.txt" 2> /dev/null \
+            || {{ echo "OrthoFinder did not complete: see {log}" >&2; exit 1; }}
+        python3 "{input.check}" "{input.tree}" "{params.resdir}/Species_Tree/SpeciesTree_rooted_node_labels.txt" \
+            >> "{log}" 2>&1 \
+            || {{ echo "OrthoFinder's rooted species tree is not the declared tree: see the end of {log}" >&2; exit 1; }}
+        echo "=== orthofinder done with the declared species tree ({input.tree}), clades checked ===" >> "{log}"
         """
 
 
