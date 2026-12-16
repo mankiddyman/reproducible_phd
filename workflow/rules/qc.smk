@@ -164,6 +164,10 @@ rule compleasm_frozen:
     shell:
         r"""
         set -euo pipefail
+        # One BLAS/OpenMP thread per process. By default each of compleasm's worker processes reserves one buffer per
+        # core of the node, and 7 of 28 runs (2026-12-15) died of memory errors: OpenBLAS allocation failures, fork
+        # ENOMEM, MemoryError, miniprot exit -11.
+        export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
         mkdir -p {params.outdir} "$(dirname {log})"
         compleasm run \
             -a {input.fa} \
