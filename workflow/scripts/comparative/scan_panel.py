@@ -17,15 +17,22 @@ Terms
                round-1 members is a member or locus of that gene. Round 2 uses only the part of each round-1
                member that its gene claimed (see claims), so a chimera's donor part does not bring in the donor's
                family
-  full-length  a member at least 80% as long as the gene's median member in the 11 monocentric genomes
-  references   per genome and gene: the Arabidopsis proteins of the gene and the longest full-length member of each
-               of the 2 nearest species that have one (declared tree: the nearer clade first, then config order).
-               They are the miniprot queries
+  full-length  a species' longest member, if it is at least 80% as long as the median of the longest members of the
+               4 nearest species that have the gene (a local yardstick: lengths differ between clades, and on the
+               first run a median over the 11 monocentric genomes, 8 of them eudicots, kept the shorter monocot
+               copies out of the references, so monocots were measured against eudicot proteins)
+  references   per genome and gene: the Arabidopsis proteins of the gene and the longest member of each of the 2
+               nearest species with a full-length one (declared tree: the nearer clade first, then config order).
+               They are the miniprot queries, and the yardstick for the genome's annotated copies
   owner        each miniprot alignment's translation (miniprot --trans) is searched with DIAMOND (--sensitive)
-               against all 21 proteomes plus the Arabidopsis proteome. An alignment counts for a gene only when its nearest protein is
-               a member or an Arabidopsis locus of that gene, and the alignment's query is of that gene. So an H3 gene
+               against all 21 proteomes plus the Arabidopsis proteome. An alignment counts for a gene only when its
+               nearest protein outside its own genome is a member or an Arabidopsis locus of that gene, and the
+               alignment's query is of that gene (the genome's own copy at the locus, assigned or not, does not
+               decide: on the first run, copies the member search had missed vetoed their own loci). Unassigned
+               proteins that share an orthogroup with a gene's members (possibly missed copies) are skipped too;
+               unassigned proteins of other orthogroups count as other proteins. So an H3 gene
                that the CENH3 query reaches is nearest to an H3 and is set aside, REV7 is nearest to REV7 and not to
-               MAD2, and a gene's own annotated copy is nearest to itself
+               MAD2
   locus        owned alignments of a gene that share coding sequence on one sequence, joined shortest first.
                Coverage = aligned residues (M in miniprot's CIGAR) / reference length, so an internal deletion lowers
                it even where the alignment spans the whole reference. miniprot can chain two neighbouring copies
@@ -38,7 +45,8 @@ Calls per gene x genome (fixed before results)
                        a reference; truncated = best clean alignment 50-90%; remnant = otherwise (frameshift or stop,
                        or under 50%). A frameshift next to a splice junction of the alignment is not counted (miniprot
                        explains a splice site placed a few bases off that way). Where the locus holds an annotated
-                       copy of the gene, the copy's protein is judged too, against its best reference (DIAMOND): the
+                       copy of the gene, the copy's protein is judged too, against the genome's references (DIAMOND;
+                       the best-scoring of the 2 nearest species, else outside the sister clade, else Arabidopsis): the
                        share of the reference with no counterpart in it (an unaligned reference end counts only by as
                        much as it is longer than the copy's own unaligned end, so a fast-evolving tail that is there
                        but does not align is not missing), and the better of the two stands: across a deleted stretch
@@ -64,7 +72,9 @@ Calls per gene x genome (fixed before results)
   absent               no owned locus and no member
   undetermined         the genome failed the detection gate
   copies               intact or truncated loci on the sequences OrthoFinder used (one haplotype set; of_regex), and
-                       on all sequences searched
+                       on all sequences searched. extra copies: copies on OrthoFinder's sequences beyond the genome's
+                       single-copy baseline, the median copies of the control families there (2 where that set holds
+                       two subgenomes or haplotypes, as in Dionaea)
   An annotated member with no owned locus (miniprot found nothing it owns) is called from its protein alone,
   noted "annotation only".
 Detection gate: 20 families with one gene in every genome and no panel member, searched the same way from the 2 nearest species; a genome
@@ -82,8 +92,13 @@ Subcommands (from the repository root):
                                              genomes.tsv, controls.txt, union.dmnd, refs.dmnd, at_all.dmnd
   search   miniprot for one genome        -> <out>/panel/hits/<sp>.<chr|extra>[.g10k|.g2k].gff, <sp>.done
   call     calls and positive controls    -> calls.tsv, loci.tsv, chimera.tsv, controls_check.tsv, gate.tsv,
-                                             transitions_panel.tsv, complex_summary.tsv, panel.png, panel.pdf,
-                                             summary_panel.txt
+                                             aside.tsv, transitions_panel.tsv, complex_summary.tsv, panel.png,
+                                             panel.pdf, summary_panel.txt
+Figure (panel.png): the calls on the declared species tree, one row per genome in tree order, genes as columns grouped
+by complex; holocentric lineages drawn thick from the branch where each arose, labelled T2-T8. A figure_note in the
+config is printed above it (the synthetic test marks its figure as not real data that way).
+aside.tsv: the alignments of panel genes that were set aside, with the nearest protein outside their genome: where a
+call is absent, it shows what the gene's queries did find there
 usage:
   python3 scan_panel.py prepare --config config/gene_scan_analysis.yaml [--diamond P] [--threads 8]
   python3 scan_panel.py search --config config/gene_scan_analysis.yaml --species S [--threads 8] [--miniprot P]
@@ -112,7 +127,7 @@ PANEL = "config/gene_scan_panel.csv"
 EXPECTED = "config/gene_scan_panel_controls.csv"
 N_NEAR = 2                 # reference species per genome
 N_CHIM_REF = 3             # chimera references: species outside the genome's sister clade
-FULL_LEN = 0.8             # full-length member: >= 80% of the gene's median member length in monocentric genomes
+FULL_LEN = 0.8             # full-length member: >= 80% of the median longest member of the 4 nearest species
 INTACT, TRUNC, PART = 0.9, 0.5, 0.1
 CHIM_AA, CHIM_SHARE, CHIM_REF = 30, 0.15, 0.10
 GATE, N_CONTROLS = 0.8, 20
@@ -388,7 +403,6 @@ def cmd_prepare(a, cfg):
     sp_list = [sp for sp in order if sp in species]
     if len(sp_list) < len(species):
         print(f"note: not in {cfg['roles']}, left out: {', '.join(sorted(set(species) - set(sp_list)))}")
-    mono = [sp for sp in sp_list if cen.get(sp) == "monocentric"]
     root = parse_newick(open(cfg["species_tree"]).read())
     rank = {sp: i for i, sp in enumerate(order)}
     stages = read_stages()
@@ -458,27 +472,26 @@ def cmd_prepare(a, cfg):
               ["species", "gene", "unit", "round", "best_hit", "bitscore", "length", "family"], mrows)
 
     # full-length members and references
-    med = {}
-    for u in units:
-        ls = [len(prot[(sp, g)]) for sp in mono for g in by_unit_sp.get((u, sp), [])]
-        ls = ls or [len(prot[(sp, g)]) for sp in sp_list for g in by_unit_sp.get((u, sp), [])]
-        med[u] = statistics.median(ls) if ls else 0
-    full = {}                                              # (unit, sp) -> longest full-length member or None
+    longest = {}                                           # (unit, sp) -> its longest member
     for (u, sp), gs in by_unit_sp.items():
-        g = max(gs, key=lambda x: (len(prot[(sp, x)]), x))
-        full[(u, sp)] = g if len(prot[(sp, g)]) >= FULL_LEN * med[u] else None
+        longest[(u, sp)] = max(gs, key=lambda x: (len(prot[(sp, x)]), x))
     rings = {sp: outgroup_rings(root, {sp}) for sp in sp_list}
     prot_sp = set(sp_list)
 
     def nearest(sp, u, skip_first_ring, k):
-        out = []
+        """the k nearest species with a full-length copy of u (declared tree: nearer clade first, then config
+        order). Full-length is judged locally: >= 80% of the median length of the longest copies of the first 4
+        candidate species, because lengths differ between clades (a monocot copy is not measured against
+        eudicot proteins)"""
+        cands = []
         for i, ring in enumerate(rings[sp]):
-            if skip_first_ring and i == 0:
-                continue
-            for x in sorted(ring, key=lambda y: rank.get(y, 999)):
-                if x in prot_sp and full.get((u, x)) and len(out) < k:
-                    out.append(x)
-        return out
+            if not (skip_first_ring and i == 0):
+                cands += [x for x in sorted(ring, key=lambda y: rank.get(y, 999))
+                          if x in prot_sp and (u, x) in longest]
+        if not cands:
+            return []
+        yard = statistics.median(len(prot[(x, longest[(u, x)])]) for x in cands[:4])
+        return [x for x in cands if len(prot[(x, longest[(u, x)])]) >= FULL_LEN * yard][:k]
 
     # control families: one gene in every genome, none of it on the panel
     panel_fams = {gmap[k] for k in members if k in gmap}
@@ -505,11 +518,11 @@ def cmd_prepare(a, cfg):
             for agi in d["agis"]:
                 query("gene", u, "arabidopsis", "Arabidopsis_thaliana", agi, at_seq[agi], sp)
             for x in nearest(sp, u, False, N_NEAR):
-                g = full[(u, x)]
+                g = longest[(u, x)]
                 query("gene", u, "near", x, g, prot[(x, g)], sp)
                 refrows.append([sp, u, "near", x, g, len(prot[(x, g)])])
             for x in nearest(sp, u, True, N_CHIM_REF):
-                g = full[(u, x)]
+                g = longest[(u, x)]
                 refrows.append([sp, u, "outside", x, g, len(prot[(x, g)])])
         for c in controls:
             n = 0
@@ -527,7 +540,7 @@ def cmd_prepare(a, cfg):
     write_tsv(os.path.join(pdir, "references.tsv"), ["target", "unit", "role", "species", "gene", "length"], refrows)
     # references for the protein-level checks (chimeric N-terminus, annotation only): full-length members + Arabidopsis
     write_fasta(os.path.join(pdir, "refs.faa"),
-                [(label(x, g), prot[(x, g)]) for (u, x), g in sorted(full.items()) if g] +
+                [(label(x, g), prot[(x, g)]) for (u, x), g in sorted(longest.items())] +
                 [(f"AT|{agi}", at_seq[agi]) for agi in agi_unit])
     makedb(dmd, os.path.join(pdir, "refs.faa"), os.path.join(pdir, "refs"), log)
 
@@ -810,10 +823,16 @@ def cmd_call(a, cfg):
         h["tid"] = tid.get(t, "")
     tfa = os.path.join(pdir, "translations.faa")
     write_fasta(tfa, seqs_t)
-    own = best_hits(blastp(dmd, tfa, os.path.join(pdir, "union"), os.path.join(pdir, "owners.tsv"), a.threads,
-                           OWN_EVALUE, 5, log, mode="--sensitive"))
+    own_rows = collections.defaultdict(list)
+    for r in blastp(dmd, tfa, os.path.join(pdir, "union"), os.path.join(pdir, "owners.tsv"), a.threads, OWN_EVALUE,
+                    50, log, mode="--sensitive"):
+        own_rows[r["q"]].append(r)
+
+    panel_fams = {gmap[k] for k in mem_unit if k in gmap}
 
     def owner_of(lbl):
+        """("gene", unit), ("control", family) or ("other", label); None for an unassigned protein in an orthogroup
+        with members of a gene: a copy the member search may have missed, which neither owns nor vetoes"""
         if lbl.startswith("AT|"):
             u = agi_unit.get(lbl[3:])
             return ("gene", u) if u else ("other", lbl)
@@ -821,17 +840,35 @@ def cmd_call(a, cfg):
         if (sp, g) in mem_unit:
             return ("gene", mem_unit[(sp, g)])
         f = gmap.get((sp, g), "")
-        return ("control", f) if f in cset else ("other", lbl)
+        return ("control", f) if f in cset else None if f in panel_fams else ("other", lbl)
 
     n_kept = collections.Counter()
     for h in alns:
         q = Q[h["query"]]
-        b = own.get(h["tid"]) if h["tid"] else None
+        # the genome's own proteins do not count: its annotated copy at the locus, assigned or not, would decide
+        # its own locus (on the first run, copies the member search had missed vetoed their own loci)
+        # nor do unassigned proteins in a gene's orthogroups elsewhere (in the test, other genomes' loci lost their
+        # owner to the missed copy)
+        rows = [r for r in own_rows.get(h["tid"], []) if not r["s"].startswith(h["species"] + "|")
+                and owner_of(r["s"]) is not None] if h["tid"] else []
+        b = None
+        if rows:
+            top = max(r["bits"] for r in rows)
+            b = (top, sorted({r["s"] for r in rows if r["bits"] == top}))
         h["nearest"] = ",".join(b[1]) if b else ""
         ows = {owner_of(x) for x in b[1]} if b else set()
         mine = (q["kind"], q["name"])
         h["owned"] = bool(ows) and ows == {mine}
         n_kept[h["owned"]] += 1
+    write_tsv(os.path.join(pdir, "aside.tsv"),
+              ["species", "unit", "query", "file", "contig", "start", "end", "coverage", "frameshifts", "stops",
+               "nearest_outside_genome", "nearest_is"],
+              [[h["species"], Q[h["query"]]["name"], f"{Q[h['query']]['species']}|{Q[h['query']]['gene']}", h["tag"],
+                h["contig"], h["start"], h["end"], f"{h['aligned'] / max(h['qlen'], 1):.2f}", h["fs"], h["st"],
+                h["nearest"] or "none (no hit, or a translation under 30 aa)",
+                ";".join(sorted({"other protein" if k == "other" else f"{'panel gene' if k == 'gene' else k} {v}"
+                                 for k, v in {owner_of(x) for x in h["nearest"].split(",") if x}}))]
+               for h in alns if not h["owned"] and Q[h["query"]]["kind"] == "gene"])
     say(f"{len(alns)} alignments ({len(seqs_t)} distinct translations); {n_kept[True]} owned by the gene or "
         f"control family of their query, "
         f"{n_kept[False]} set aside (nearest protein elsewhere, or a translation under {MIN_TRANS} aa)")
@@ -857,7 +894,13 @@ def cmd_call(a, cfg):
     pstat = {}
     for (sp, g), s in mseq.items():
         u = mem_unit[(sp, g)]
-        rows = [r for r in prow.get(label(sp, g), []) if own_lbl(r["s"], u) and unlabel(r["s"])[0] != sp]
+        allr = [r for r in prow.get(label(sp, g), []) if own_lbl(r["s"], u) and unlabel(r["s"])[0] != sp]
+        # judged against the genome's own references (the 2 nearest species), else those outside its sister clade,
+        # else Arabidopsis, else any copy elsewhere
+        tiers = [{lbl for role, lbl in refs.get((sp, u), []) if role == "near"},
+                 {lbl for role, lbl in refs.get((sp, u), []) if role == "outside"},
+                 {f"AT|{agi}" for agi in units[u]["agis"]}]
+        rows = next(([r for r in allr if r["s"] in t] for t in tiers if any(r["s"] in t for r in allr)), allr)
         if not rows:
             continue
         r = max(rows, key=lambda x: (x["bits"], x["s"]))
@@ -980,18 +1023,25 @@ def cmd_call(a, cfg):
                     n_aln=len(hs_l), chained=n_ch, annotated=",".join(ann),
                     in_input=(bh["tag"] == "chr" and bool(rx.search(bh["contig"])))))
 
-    # detection gate
-    gate, grow = {}, []
+    # detection gate and single-copy baseline
+    gate, grow, base = {}, [], {}
     for sp in sp_list:
         if sp not in done:
             gate[sp] = None
-            grow.append([sp, "", "", "not searched"])
+            grow.append([sp, "", "", "not searched", ""])
             continue
         found = sum(1 for c in controls if any(L["status"] == "intact" for L in loci.get((sp, "control", c), [])))
         share = found / len(controls) if controls else 0.0
         gate[sp] = share >= GATE
-        grow.append([sp, found, len(controls), "pass" if gate[sp] else "FAIL"])
-    write_tsv(os.path.join(pdir, "gate.tsv"), ["species", "controls_found", "controls", "gate"], grow)
+        # copies of a single-copy gene on the sequences OrthoFinder used: the genome's baseline (2 where that set
+        # holds two subgenomes or haplotypes)
+        cn = [sum(1 for L in loci.get((sp, "control", c), []) if L["status"] in ("intact", "truncated")
+                  and L["in_input"]) for c in controls]
+        cn = [x for x in cn if x > 0]
+        base[sp] = int(statistics.median(cn)) if cn else 1
+        grow.append([sp, found, len(controls), "pass" if gate[sp] else "FAIL", base[sp]])
+    write_tsv(os.path.join(pdir, "gate.tsv"), ["species", "controls_found", "controls", "gate", "single_copy_baseline"],
+              grow)
 
     # calls
     calls, crows, lrows = {}, [], []
@@ -1041,11 +1091,13 @@ def cmd_call(a, cfg):
                                                           f"the gene's own N-terminus (extension or fused gene model)")
             n_in = sum(1 for x in L if x["status"] in ("intact", "truncated") and x["in_input"])
             n_all = sum(1 for x in L if x["status"] in ("intact", "truncated"))
-            calls[(sp, u)] = dict(call=call, n_in=n_in, n_all=n_all, note=note)
-            crows.append([sp, u, units[u]["complex"], call, n_in, n_all, len(mems), ",".join(mems), note])
+            extra = max(0, n_in - base[sp]) if sp in base else 0
+            calls[(sp, u)] = dict(call=call, n_in=n_in, n_all=n_all, extra=extra, note=note)
+            crows.append([sp, u, units[u]["complex"], call, n_in, n_all, base.get(sp, ""), extra, len(mems),
+                          ",".join(mems), note])
     write_tsv(os.path.join(pdir, "calls.tsv"),
-              ["species", "unit", "complex", "call", "copies_input", "copies_all", "n_members", "members", "note"],
-              crows)
+              ["species", "unit", "complex", "call", "copies_input", "copies_all", "single_copy_baseline",
+               "extra_copies", "n_members", "members", "note"], crows)
     write_tsv(os.path.join(pdir, "loci.tsv"),
               ["species", "unit", "status", "evidence", "coverage", "missing", "genome_status", "genome_clean",
                "junction_frameshifts", "annotation_status", "annotation_coverage", "identity", "reference", "file",
@@ -1127,8 +1179,8 @@ def cmd_call(a, cfg):
     # summary
     say("")
     say("detection gate (control families found intact):")
-    for sp, f, n, gs in grow:
-        say(f"  {sp:<26} {f}/{n} {gs}" if n != "" else f"  {sp:<26} {gs}")
+    for sp, f, n, gs, b in grow:
+        say(f"  {sp:<26} {f}/{n} {gs}, single-copy baseline {b}" if n != "" else f"  {sp:<26} {gs}")
     say("")
     say(f"positive controls ({a.expected}): " + ", ".join(f"{v} {k}" for k, v in sorted(tally.items())))
     for r in erows:
@@ -1155,15 +1207,16 @@ def cmd_call(a, cfg):
         say(f"  {sp:<26} " + "  ".join(f"{cnt.get(k, 0):>2}" for k in ORDER)
             + ("" if sp in done and gate[sp] else f"   ({'not searched' if sp not in done else 'gate failed'})"))
     try:
-        draw(pdir, units, sp_list, calls, cen, erows)
+        draw(pdir, units, calls, cen, erows, parse_newick(open(cfg["species_tree"]).read()), trs,
+             str(cfg.get("figure_note") or ""))
         say(f"figure: {pdir}/panel.png, panel.pdf")
     except Exception as ex:  # the calls stand without the figure
         say(f"figure not drawn: {ex}")
     with open(os.path.join(pdir, "summary_panel.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
     log.close()
-    say(f"written: {pdir}/calls.tsv, loci.tsv, chimera.tsv, controls_check.tsv, gate.tsv, transitions_panel.tsv, "
-        f"complex_summary.tsv, summary_panel.txt")
+    say(f"written: {pdir}/calls.tsv, loci.tsv, chimera.tsv, controls_check.tsv, gate.tsv, aside.tsv, "
+        f"transitions_panel.tsv, complex_summary.tsv, summary_panel.txt")
 
 
 # ------------------------------------------------------------------------------------------------ figure
@@ -1173,77 +1226,172 @@ LETTER = {"truncated": "T", "chimeric N-terminus": "C", "remnant": "R", "absent"
           "not searched": ""}
 
 
-def draw(pdir, units, sp_list, calls, cen, erows):
-    """gene x genome grid of calls: rows grouped by complex, columns in config order (each transition's species side by
-    side), a filled square above a column for a holocentric genome. Colour and a letter mark each call
-    (greyscale-safe); a number is the copy count on OrthoFinder's sequences when it is >= 2; a thick yellow frame
-    marks a positive-control mismatch."""
+def tree_layout(root):
+    """declared tree -> (tips top to bottom, {id(node): (x, y)}, depth): tips at x = depth, y = 0.5, 1.5, ...; an
+    inner node at x = depth - its height in branches, y = the mean of its children's"""
+    tips = root.leaves()
+    pos, height = {}, {}
+
+    def h(n):
+        height[id(n)] = 0 if not n.children else 1 + max(h(c) for c in n.children)
+        return height[id(n)]
+    depth = h(root)
+
+    def place(n):
+        if not n.children:
+            pos[id(n)] = (depth, tips.index(n.name) + 0.5)
+        else:
+            for c in n.children:
+                place(c)
+            pos[id(n)] = (depth - height[id(n)], sum(pos[id(c)][1] for c in n.children) / len(n.children))
+    place(root)
+    return tips, pos, depth
+
+
+def short_name(sp):
+    """Drosera_regia -> D. regia; Fragaria_vesca_T2T -> F. vesca"""
+    p = sp.split("_")
+    return f"{p[0][0]}. {p[1]}" if len(p) > 1 else sp
+
+
+def draw(pdir, units, calls, cen, erows, root, trs, note=""):
+    """the calls on the declared species tree. Rows: genomes in tree order, so a change shared by a clade reads as an
+    unbroken run down a column. Left: the tree, each holocentric lineage thick and dark from the branch where it
+    arose, labelled with its transition (T2-T8). Columns: genes grouped by complex. Colour and a letter mark each
+    call (readable in greyscale); a corner triangle marks copies beyond the genome's single-copy baseline (the count
+    is in calls.tsv); a white frame marks a published change reproduced, a yellow frame a published call not
+    reproduced. note: printed above the title (figure_note in the config; the synthetic test says so there)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-    from matplotlib.patches import Patch, Rectangle
-    plt.rcParams.update({"font.size": 8, "pdf.fonttype": 42, "ps.fonttype": 42, "font.family": "DejaVu Sans"})
+    from matplotlib.patches import Patch, Polygon, Rectangle
+    plt.rcParams.update({"font.size": 7, "pdf.fonttype": 42, "ps.fonttype": 42, "font.family": "DejaVu Sans",
+                         "savefig.dpi": 300})
+    tips, pos, depth = tree_layout(root)
+    sp_called = {sp for sp, _ in calls}
+    missing = sorted(sp_called - set(tips))
+    if missing:
+        raise ValueError(f"genomes missing from the species tree: {', '.join(missing)}")
+    nodes, stack = [], [root]
+    while stack:
+        n = stack.pop()
+        nodes.append(n)
+        stack.extend(n.children)
+    holo, origin = set(), {}
+    for t, H, _ in trs:                            # the smallest clade holding a transition's holo species
+        m = min((n for n in nodes if set(H) <= set(n.leaves())), key=lambda n: len(n.leaves()), default=None)
+        if m is None:
+            continue
+        origin[id(m)] = t
+        sub = [m]
+        while sub:
+            n = sub.pop()
+            holo.add(id(n))
+            sub.extend(n.children)
     cx_order = list(dict.fromkeys(d["complex"] for d in units.values()))
-    ul = [u for c in cx_order for u in units if units[u]["complex"] == c]
-    nr, nc = len(ul), len(sp_list)
-    cw, rh = 0.24, 0.155
-    left, right, top, bottom = 1.9, 0.9, 1.45, 0.95
-    fw, fh = left + nc * cw + right, top + nr * rh + bottom
+    cols, xs, x = [], {}, 0.0
+    for c in cx_order:                              # columns grouped by complex, a narrow gap between groups
+        for u in [u for u in units if units[u]["complex"] == c]:
+            cols.append(u)
+            xs[u] = x
+            x += 1
+        x += 0.45
+    width = x - 0.45
+    nr = len(tips)
+    x_lo = -1.25                                    # room for the centromere marks left of the first gene
+    cw, rh = 0.165, 0.25                            # inches per gene column and per genome row
+    name_rows = max(len(u) for u in cols + ["centromere"]) * 7 * 0.62 / 72 / rh   # rotated gene names, in rows
+    cx_row = -(0.25 + name_rows + 0.35)             # where the complex names stand, in rows above the grid
+    tree_w, lab_w, left, right = 1.6, 1.0, 0.1, 0.12
+    top, bottom = 0.3 + (-cx_row + 0.7) * rh, 0.8
+    grid_w = (width - x_lo + 0.1) * cw
+    fw = left + tree_w + lab_w + grid_w + right
+    fh = top + nr * rh + bottom
     fig = plt.figure(figsize=(fw, fh))
-    ax = fig.add_axes([left / fw, bottom / fh, nc * cw / fw, nr * rh / fh])
+    at = fig.add_axes([left / fw, bottom / fh, tree_w / fw, nr * rh / fh])
+    ag = fig.add_axes([(left + tree_w + lab_w) / fw, bottom / fh, grid_w / fw, nr * rh / fh])
+    dark, light = "#1F1F1F", "#A6A6A6"
+    for n in nodes:                                 # the tree (a cladogram: branch lengths are not drawn)
+        if not n.children:
+            continue
+        x0, _ = pos[id(n)]
+        ys = [pos[id(c)][1] for c in n.children]
+        at.plot([x0, x0], [min(ys), max(ys)], color=dark if id(n) in holo else light,
+                lw=2.2 if id(n) in holo else 0.9, solid_capstyle="butt")
+        for c in n.children:
+            xc, yc = pos[id(c)]
+            hl = id(c) in holo
+            at.plot([x0, xc], [yc, yc], color=dark if hl else light, lw=2.2 if hl else 0.9, solid_capstyle="butt")
+            if id(c) in origin:                     # the transition on the branch where the lineage arose
+                at.text((x0 + xc) / 2, yc - 0.1, origin[id(c)], ha="center", va="bottom", fontsize=7,
+                        fontweight="bold", zorder=5,
+                        bbox=dict(boxstyle="square,pad=0.08", facecolor="white", edgecolor="none"))
+    for i, sp in enumerate(tips):
+        at.text(depth + 0.3, i + 0.5, short_name(sp), ha="left", va="center", fontsize=7, style="italic",
+                fontweight="bold" if cen.get(sp) == "holocentric" else "normal", clip_on=False)
+    at.set_xlim(-0.2, depth + 0.05)
+    at.set_ylim(nr, 0)
+    at.axis("off")
+
+    def frame(x0, y0, colour, lw):                  # a coloured frame edged in black: visible on light and dark cells
+        ag.add_patch(Rectangle((x0 + 0.1, y0 + 0.1), 0.8, 0.8, fill=False, edgecolor="black", lw=lw + 1.3))
+        ag.add_patch(Rectangle((x0 + 0.1, y0 + 0.1), 0.8, 0.8, fill=False, edgecolor=colour, lw=lw))
+
+    pub = {(r[0], r[1]) for r in erows if r[2] != "present"}
     bad = {(r[0], r[1]) for r in erows if r[6].startswith("MISMATCH")}
-    for i, u in enumerate(ul):
-        for j, sp in enumerate(sp_list):
-            c = calls.get((sp, u), dict(call="not searched", n_in=0, n_all=0))
+    for i, sp in enumerate(tips):
+        hc = cen.get(sp) == "holocentric"           # centromere type of the genome, left of its row
+        ag.add_patch(Rectangle((x_lo + 0.3, i + 0.25), 0.5, 0.5, facecolor="black" if hc else "white",
+                               edgecolor="black", lw=0.7))
+        for u in cols:
+            c = calls.get((sp, u), dict(call="not searched", extra=0))
             k = c["call"]
             blank = k in ("undetermined", "not searched")
-            ax.add_patch(Rectangle((j + 0.03, i + 0.03), 0.94, 0.94, facecolor=COLOURS.get(k, "#FFFFFF"),
+            ag.add_patch(Rectangle((xs[u] + 0.04, i + 0.05), 0.92, 0.9, facecolor=COLOURS.get(k, "#FFFFFF"),
                                    edgecolor="#BBBBBB" if blank else "none", lw=0.5))
-            txt = LETTER.get(k, "")
-            if k in PRESENT and c["n_in"] >= 2:
-                txt = (txt + str(c["n_in"])) if txt else str(c["n_in"])
-            if txt:
-                dark = k in ("absent", "remnant", "chimeric N-terminus")
-                ax.text(j + 0.5, i + 0.53, txt, ha="center", va="center", fontsize=6,
-                        color="white" if dark else "black")
+            if LETTER.get(k):
+                ag.text(xs[u] + 0.5, i + 0.53, LETTER[k], ha="center", va="center", fontsize=7,
+                        color="white" if k in ("absent", "remnant", "chimeric N-terminus") else "black")
             if (sp, u) in bad:
-                ax.add_patch(Rectangle((j + 0.08, i + 0.08), 0.84, 0.84, fill=False, edgecolor="#FFD21F", lw=1.6))
-    for j, sp in enumerate(sp_list):            # holocentric (filled) or monocentric (open) above each column
-        holo = cen.get(sp) == "holocentric"
-        ax.add_patch(Rectangle((j + 0.3, -0.75), 0.4, 0.4, facecolor="#262626" if holo else "white",
-                               edgecolor="#262626", lw=0.6, clip_on=False))
-    ax.set_xlim(0, nc)
-    ax.set_ylim(nr, 0)
-    ax.set_xticks([j + 0.5 for j in range(nc)])
-    ax.set_xticklabels([f"{sp.split('_')[0][0]}. {sp.split('_')[1]}" for sp in sp_list], rotation=60, ha="left",
-                       fontsize=7)
-    ax.tick_params(axis="x", pad=11)
-    ax.xaxis.tick_top()
-    ax.set_yticks([i + 0.5 for i in range(nr)])
-    ax.set_yticklabels(ul, fontsize=7)
-    ax.tick_params(length=0)
-    for sp_ in ax.spines.values():
-        sp_.set_visible(False)
-    start = 0
-    for c in cx_order:
-        n = sum(1 for u in ul if units[u]["complex"] == c)
-        if start:
-            ax.axhline(start, color="black", lw=0.8)
-        ax.text(-4.0, start + n / 2, c, ha="right", va="center", fontsize=7, clip_on=False)
-        start += n
+                frame(xs[u], i, "#FFD21F", 1.6)
+            elif (sp, u) in pub:
+                frame(xs[u], i, "white", 0.9)
+            if k in PRESENT and c.get("extra", 0) >= 1:
+                ag.add_patch(Polygon([(xs[u] + 0.96, i + 0.05), (xs[u] + 0.96, i + 0.5), (xs[u] + 0.5, i + 0.05)],
+                                     closed=True, facecolor="black", edgecolor="white", lw=0.4, zorder=4))
+    ag.set_xlim(x_lo, width + 0.1)
+    ag.set_ylim(nr, 0)
+    ag.axis("off")
+    ag.text(x_lo + 0.55, -0.25, "centromere", rotation=90, ha="center", va="bottom", fontsize=7)
+    for u in cols:
+        ag.text(xs[u] + 0.5, -0.25, u, rotation=90, ha="center", va="bottom", fontsize=7)
+    for c in cx_order:                              # complex names over their groups (1-gene groups: the gene name)
+        us = [u for u in cols if units[u]["complex"] == c]
+        if len(us) >= 3:
+            x0, x1 = xs[us[0]], xs[us[-1]] + 1
+            ag.plot([x0 + 0.1, x1 - 0.1], [cx_row, cx_row], color="black", lw=0.6, clip_on=False)
+            ag.text((x0 + x1) / 2, cx_row - 0.15, c, ha="center", va="bottom", fontsize=7, clip_on=False)
+    tri = Line2D([], [], marker=(3, 0, 0), color="black", lw=0, markersize=5,
+                 label="extra copies (beyond the genome's single-copy baseline)")
     handles = [Patch(facecolor=COLOURS[k], edgecolor="#9A9A9A", label=f"{k} ({LETTER.get(k) or 'no letter'})")
                for k in ("intact", "truncated", "chimeric N-terminus", "remnant", "absent", "undetermined")]
-    handles += [Line2D([], [], marker="s", ls="none", markerfacecolor="#262626", markeredgecolor="#262626",
-                       label="holocentric genome"),
-                Line2D([], [], marker="s", ls="none", markerfacecolor="white", markeredgecolor="#262626",
-                       label="monocentric genome")]
-    fig.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.02, 0.005), ncol=3, frameon=False, fontsize=7,
-               handlelength=1.2, columnspacing=1.0)
-    fig.text(0.02, 1 - 0.12 / fh, "Panel genes in 21 genomes. Number: copies on one haplotype set; yellow frame: "
-             "differs from the published call.", fontsize=7, va="top")
-    fig.savefig(os.path.join(pdir, "panel.png"), dpi=300)
-    fig.savefig(os.path.join(pdir, "panel.pdf"))
+    handles += [Line2D([], [], color=dark, lw=2.2, label="holocentric lineage (T: where it arose)"),
+                Line2D([], [], color=light, lw=0.9, label="monocentric lineage"),
+                Patch(facecolor="black", edgecolor="black", label="holocentric genome"),
+                Patch(facecolor="white", edgecolor="black", label="monocentric genome"),
+                Patch(facecolor="#E3E3E3", edgecolor="black", lw=1.4, label="published change, reproduced (frame)"),
+                Patch(facecolor="#E3E3E3", edgecolor="#E0B000", lw=1.8,
+                      label="published call, not reproduced (yellow frame)"),
+                tri]
+    fig.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.01, 0.0), ncol=5 if len(cols) > 30 else 3,
+               frameon=False, fontsize=7, handlelength=1.5, columnspacing=1.3)
+    fig.text(0.01, 1 - 0.08 / fh, "Panel genes on the declared species tree (holocentric genomes in bold)", fontsize=7,
+             va="top")
+    if note:
+        fig.text(0.01, 1 + 0.05 / fh, note, fontsize=8, fontweight="bold", va="bottom")
+    fig.savefig(os.path.join(pdir, "panel.png"), dpi=300, bbox_inches="tight", pad_inches=0.05)
+    fig.savefig(os.path.join(pdir, "panel.pdf"), bbox_inches="tight", pad_inches=0.05)
     plt.close(fig)
 
 

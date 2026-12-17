@@ -223,6 +223,9 @@ def build(root, seed):
               if k not in ("knl2a", "knl2b", "knl2m", "h31", "h33")}
         if mono:
             cp["knl2"] = mutate(rng, anc["knl2m"], 0.10)
+            # monocot KNL1 without the eudicot N-terminal extension: naturally a third shorter, not truncated (on the
+            # first real run a length yardstick from 8 eudicots and 3 monocots measured monocots against eudicots)
+            cp["knl1"] = "M" + cp["knl1"][281:]
         else:
             cp["knl2"], cp["knl2b"] = mutate(rng, anc["knl2a"], 0.10), mutate(rng, anc["knl2b"], 0.10)
         if sp == "Cuscuta_epithymum":
@@ -321,7 +324,8 @@ def build(root, seed):
     with open(os.path.join(root, "config", "gene_scan_analysis.yaml"), "w") as fh:
         fh.write("orthofinder: results/comparative/gene_scan/orthofinder/Results_scan\nroles: config/gene_scan.csv\n"
                  "species_tree: config/gene_scan_species_tree.txt\nout: analysis\n"
-                 "candidate_tier: {min_holo_losses: 3, max_mono_losses: 1}\n")
+                 "candidate_tier: {min_holo_losses: 3, max_mono_losses: 1}\n"
+                 "figure_note: 'SYNTHETIC TEST DATA (test_scan_panel.py), not real genomes'\n")
     return adir
 
 
@@ -374,6 +378,10 @@ def main():
             and "Cuscuta_epithymum" in r["targets"].split(",")]
     check(sorted(r["species"] for r in near) == ["Cuscuta_campestris", "Ipomoea_cairica"],
           f"C. epithymum's MAD2 references come from the 2 nearest species ({[r['species'] for r in near]})")
+    kref = {r["species"] for r in rd("references.tsv") if r["target"] in ("Oryza_sativa", "Chionographis_japonica")
+            and r["unit"] == "KNL1" and r["role"] == "near"}
+    check(kref and kref <= MONOCOTS, f"monocot KNL1 (a third shorter than in eudicots) is full-length among "
+                                     f"monocots: Oryza's and Chionographis' references are monocots ({sorted(kref)})")
     ref = [r for r in rd("references.tsv") if r["target"] == "Chionographis_japonica" and r["unit"] == "Borealin"
            and r["role"] == "outside"]
     check(ref and "Chamaelirium_luteum" not in [r["species"] for r in ref],
@@ -381,6 +389,12 @@ def main():
 
     for sp in GEN:
         run("search", "--species", sp, "--miniprot", a.miniprot, "--threads", "2")
+    # a copy the member search missed (on the first real run, Chionographis' own CENH3 and KNL2 copies were not
+    # members, and each vetoed its own locus): drop Chionographis' CENH3 member before the call
+    mfile = os.path.join(pdir, "members.tsv")
+    mrows = open(mfile).read().splitlines(True)
+    with open(mfile, "w") as fh:
+        fh.write("".join(x for x in mrows if not x.startswith("Chionographis_japonica\tChijap_cenh3\t")))
     out = run("call", "--diamond", a.diamond, "--threads", "2")
     calls = {(r["species"], r["unit"]): r for r in rd("calls.tsv")}
     c = lambda sp, u: calls[(sp, u)]["call"]  # noqa: E731
@@ -400,6 +414,23 @@ def main():
     check(n_cenh3[ep] == 2 and all(v == 1 for k, v in n_cenh3.items() if k != ep),
           f"CENH3: 2 copies in C. epithymum (one not annotated), 1 elsewhere; H3 genes never counted ({n_cenh3})")
     check(c(cam, "CENP-C") == "intact", f"C. campestris: CENP-C with an 8% deletion is intact ({c(cam, 'CENP-C')})")
+    chl = [r for r in rd("loci.tsv") if r["species"] == chi and r["unit"] == "CENH3"]
+    check(c(chi, "CENH3") == "intact" and any(r["evidence"] != "annotation" for r in chl),
+          f"Chionographis: CENH3 whose copy the member search missed is intact at its genome locus (the copy does "
+          f"not veto its own locus) ({c(chi, 'CENH3')}, {[(r['status'], r['evidence']) for r in chl]})")
+    k1 = {sp: c(sp, "KNL1") for sp in (cha, chi, "Oryza_sativa")}
+    check(all(v == "intact" for v in k1.values()), f"monocot KNL1, naturally shorter, is intact ({k1})")
+    extra = {(r["species"], r["unit"]): int(r["extra_copies"]) for r in rd("calls.tsv") if r["extra_copies"] not in
+             ("", "0")}
+    base = {r["species"]: r["single_copy_baseline"] for r in rd("gate.tsv") if r["gate"] == "pass"}
+    check(extra == {(ep, "CENH3"): 1} and set(base.values()) == {"1"},
+          f"extra copies beyond the single-copy baseline (1 in every genome): only C. epithymum CENH3 +1 ({extra}, "
+          f"baselines {sorted(set(base.values()))})")
+    aside = rd("aside.tsv")
+    self_hit = [r for r in aside if any(x.startswith(r["species"] + "|")
+                                        for x in r["nearest_outside_genome"].split(","))]
+    check(aside and not self_hit, f"set-aside alignments are listed with their nearest protein outside their genome "
+                                  f"({len(aside)} rows, {len(self_hit)} naming their own genome)")
     check(c(cha, "KNL2") == "remnant", f"Chamaelirium: KNL2 3' fragment is a remnant ({c(cha, 'KNL2')})")
     check(c(cha, "NSL1") == "chimeric N-terminus" and "AT2G37950" in calls[(cha, "NSL1")]["note"],
           f"Chamaelirium: NSL1 chimeric, donor the BORCS6-like AT2G37950 ({calls[(cha, 'NSL1')]['note']})")
@@ -435,8 +466,8 @@ def main():
           tp[("T2", "Borealin")] == "both" and tp[("T3", "KNL2")] == "not tested",
           f"transition classes: T8 MAD2 {tp[('T8', 'MAD2')]}, T2 KNL2 {tp[('T2', 'KNL2')]}, "
           f"T2 Borealin {tp[('T2', 'Borealin')]}, T3 KNL2 {tp[('T3', 'KNL2')]}")
-    check(os.path.exists(os.path.join(pdir, "panel.png")) and os.path.exists(os.path.join(pdir, "panel.pdf")),
-          "the figure is drawn")
+    check(os.path.exists(os.path.join(pdir, "panel.png")) and os.path.exists(os.path.join(pdir, "panel.pdf"))
+          and "figure not drawn" not in out, "the figure (calls on the species tree) is drawn")
     if fails:
         print(f"{len(fails)} FAILED (files kept in {root})")
         sys.exit(1)
