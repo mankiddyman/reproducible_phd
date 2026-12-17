@@ -12,12 +12,16 @@ tpx2_tree_v2.sh: MAFFT L-INS-i, trimAl -automated1, IQ-TREE 3 (ModelFinder, 1000
 Reading a tree needs no root. F's clade is the side of a branch (or the whole tree) holding the most members of F
 less the other proteins on that side (ties: more members, then fewer proteins). That needs an outgroup: a tree with
 no protein outside F and the holo genomes of F's calls cannot say whether a holo protein sits inside F, and leaves
-the calls as they are. A protein of a holo genome inside F's clade is an
-ortholog that OrthoFinder put in another family (case 9 of the plan's figure): the loss in that genome is rejected
-when the clade's ultrafast bootstrap is >= 95, unclear below. No protein of that genome inside the clade: a
-gene-tree call becomes "loss holds"; other verdicts stay (a tree of annotated proteins cannot see the unannotated
-copies behind "remnant" and "loss rejected"). For each protein a call pointed at, the summary gives its sister group
-with the tree rooted on F's branch.
+the calls as they are. Then, per holo genome of F's calls, with the tree rooted on F's branch:
+  a protein of that genome inside F's clade, ultrafast bootstrap >= 95  -> loss rejected (an ortholog OrthoFinder put
+                                                                          in another family, case 9 of the figure)
+  inside a weaker clade, or with members of F in its sister group      -> check gene tree (except "loss rejected")
+  neither, for a gene-tree call                                         -> loss holds only when F's clade is supported
+      (>= 95, with >= 75% of F's members) or the protein the call pointed at has a supported (>= 95) sister group of
+      other families; else the call stays open
+  neither, other verdicts                                               -> unchanged (a tree of annotated proteins
+      cannot see the unannotated copies behind "remnant" and "loss rejected")
+The summary also lists the members of F outside its clade, with their sister groups.
 
 subcommands, run from the repository root:
   prepare    --config C --diamond D [--families=F1,F2] [--open-calls] [--threads N]
@@ -372,6 +376,23 @@ def cmd_summarize(a, cfg, gt, say):
         say(f"{f}{' (' + c + ')' if c else ''}: {len(leaf)} proteins in the tree, {len(F)} of the family")
         say(f"  family clade: {len(F & side)} of {len(F)} members, support {fmt_support(sup)}; other proteins inside: "
             + (", ".join(f"{lab[x]['species']} {lab[x]['gene']} ({lab[x]['family']})" for x in intr) or "none"))
+        rooted = edge if edge is not None else root.children[0]
+
+        def sister(x):
+            sis, slab = sister_of(leaf[x], rooted)
+            return sis, support(slab), collections.Counter(lab[y]["family"] for y in sis)
+
+        def fmt_sister(sis_info):
+            return (", ".join(f"{k} x{v}" for k, v in sis_info[2].most_common(6))
+                    + (" ..." if len(sis_info[2]) > 6 else "") + f" (support {fmt_support(sis_info[1])})")
+        out_m = sorted(F - side)
+        if out_m and outgroup:
+            say(f"  members outside the family's clade ({len(out_m)}):")
+            for x in out_m[:12]:
+                say(f"    {lab[x]['species']} {lab[x]['gene']}: sister group {fmt_sister(sister(x))}")
+            if len(out_m) > 12:
+                say(f"    ... and {len(out_m) - 12} more")
+        ok_clade = strong and len(F & side) >= 0.75 * len(F)
         if not outgroup:
             say("  no protein outside the family and the holo genomes of its calls: the tree cannot place them, "
                 "the calls stay as they are")
@@ -379,32 +400,47 @@ def cmd_summarize(a, cfg, gt, say):
             H = r["holo_species"]
             hp = [x for x in leaf if lab[x]["species"] == H and lab[x]["family"] != f]
             inside = [x for x in hp if x in side]
+            lb = next((x for x in hp if lab[x]["gene"] == r["gene"]), None) if r["gene"] else None
+            sis = {x: sister(x) for x in hp} if outgroup else {}
+            near = [x for x in hp if x not in inside and sis[x][2].get(f)] if outgroup else []
             if not outgroup:
-                v, why = r["verdict"], "tree: no outgroup, so it cannot place the holo proteins"
-            elif inside:
+                v = r["verdict"]
+                why = (f"tree: no {H} protein is similar enough to enter the tree" if not hp else
+                       "tree: no outgroup, so it cannot place the holo proteins")
+            elif inside and strong:
                 what = ", ".join(f"{lab[x]['gene']} ({lab[x]['family']})" for x in inside)
-                if strong:
-                    v, why = "loss rejected", f"tree: {what} sits in the family's clade (support {fmt_support(sup)})"
+                v, why = "loss rejected", f"tree: {what} sits in the family's clade (support {fmt_support(sup)})"
+            elif inside or near:
+                what = ", ".join(f"{lab[x]['gene']} ({lab[x]['family']})" for x in inside + near)
+                v = r["verdict"] if r["verdict"] == "loss rejected" else "check gene tree"
+                why = (f"tree: {what} " + (f"sits in the family's clade, but its support is low ({fmt_support(sup)})"
+                                           if inside else "has members of the family in its sister group"))
+            elif r["verdict"] == "check gene tree":
+                ok_sis = (lb is not None and sis[lb][0] and not sis[lb][2].get(f) and sis[lb][1][1] is not None
+                          and sis[lb][1][1] >= UFBOOT_OK)
+                if ok_clade or ok_sis:
+                    v = "loss holds"
+                    why = (f"tree: none of the {len(hp)} {H} proteins in the tree sits in or next to the family's "
+                           f"clade, " + (f"which is supported ({fmt_support(sup)}, {len(F & side)} of {len(F)} members)"
+                                         if ok_clade else "and the protein the call pointed at has a supported "
+                                         "sister group of other families"))
                 else:
-                    v = r["verdict"] if r["verdict"] == "loss rejected" else "check gene tree"
-                    why = f"tree: {what} sits in the family's clade, but its support is low ({fmt_support(sup)})"
+                    v = "check gene tree"
+                    why = (f"tree: no {H} protein sits in or next to the family's clade, but that clade is weak "
+                           f"({fmt_support(sup)}, {len(F & side)} of {len(F)} members) and the protein the call "
+                           f"pointed at has no supported sister group of other families")
             else:
-                v = "loss holds" if r["verdict"] == "check gene tree" else r["verdict"]
-                why = (f"tree: none of the {len(hp)} {H} proteins in the tree sits in the family's clade "
+                v = r["verdict"]
+                why = (f"tree: none of the {len(hp)} {H} proteins in the tree sits in or next to the family's clade "
                        f"(support {fmt_support(sup)})")
             tree_v[(f, r["transition"], H)] = (r["verdict"], v, why)
             say(f"  {r['transition']} {H}: {r['verdict']} -> {v}; {why}")
             if r["gene"] and outgroup:
-                lb = next((x for x in leaf if lab[x]["species"] == H and lab[x]["gene"] == r["gene"]), None)
                 if lb is None:
                     say(f"    {r['gene']}: not in the tree")
                     continue
-                sis, slab = sister_of(leaf[lb], edge if edge is not None else root.children[0])
-                comp = collections.Counter(lab[x]["family"] for x in sis)
                 say(f"    {r['gene']} ({r['gene_family']}), the protein the call pointed at: "
-                    f"{'inside' if lb in side else 'outside'} the family's clade; sister group "
-                    + ", ".join(f"{k} x{v}" for k, v in comp.most_common())
-                    + f" (support {fmt_support(support(slab))})")
+                    f"{'inside' if lb in side else 'outside'} the family's clade; sister group {fmt_sister(sis[lb])}")
     write_tsv(os.path.join(gt, "calls_tree.tsv"),
               ["family", "transition", "holo_species", "verdict_before", "verdict_tree", "reason_tree"],
               [[f, t, h, *v] for (f, t, h), v in sorted(tree_v.items())])

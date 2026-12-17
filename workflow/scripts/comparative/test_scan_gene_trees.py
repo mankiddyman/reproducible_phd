@@ -11,11 +11,14 @@ of one old duplication, as are F2 and X2; X and X2 are in every genome, plus 15 
       no call pointed at: the tree must find it inside F2's clade -> loss rejected; Luzula keeps "loss holds".
   F3  missing from Luzula, which has an ortholog of F3 alone in Z3 that a call points at (gene tree); F3 has no
       paralog anywhere, so its tree has no outgroup: the call must stay "check gene tree".
-F and F3 are picked up by --open-calls (their gene-tree calls), F2 by --families. Also checks the tree parser, the
+  F5  missing from Carex. Its main clade is complete but for one Ipomoea member that is really a copy of a sister
+      lineage of X5; Carex's protein from that lineage (alone in Z5, pointed at by a gene-tree call) is sister to that
+      member: the call must stay "check gene tree" (a member of F5 in its sister group), not become "loss holds".
+F, F3 and F5 are picked up by --open-calls (their gene-tree calls), F2 by --families. Also checks the tree parser, the
 family-clade rule (a whole tree of members is the family's clade) and sister groups on a hand-written newick.
 
 usage: python3 test_scan_gene_trees.py --diamond PATH --phylo-bin DIR [--keep DIR] [--seed N]
-Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about 2 minutes (three IQ-TREE runs).
+Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes 2-3 minutes (four IQ-TREE runs).
 """
 import argparse
 import csv
@@ -74,6 +77,17 @@ def build(root, seed):
     for sp, p in f3c.items():
         add("OG0000005", sp, f"{sp[:2].lower()}_f3", p)
     add("OG0000097", "Luzula_sylvatica", "lu_f3orth", mutate(rng, f3m, 0.15))
+    a5 = "M" + "".join(rng.choice(AA) for _ in range(289))
+    f5a, x5a = mutate(rng, a5, 0.35), mutate(rng, a5, 0.35)
+    b5 = mutate(rng, x5a, 0.15)
+    f5c, _ = clade_copies(f5a, skip=("Luzula_sylvatica", "Carex_sylvatica"))
+    for sp, p in f5c.items():
+        add("OG0000006", sp, f"{sp[:2].lower()}_f5", p)
+    x5c, _ = clade_copies(x5a)
+    for sp, p in x5c.items():
+        add("OG0000007", sp, f"{sp[:2].lower()}_f5x", p)
+    add("OG0000006", "Ipomoea_cairica", "ip_f5b", mutate(rng, b5, 0.08))
+    add("OG0000096", "Carex_sylvatica", "ca_f5orth", mutate(rng, b5, 0.08))
     for i in range(15):
         bc, _ = clade_copies("M" + "".join(rng.choice(AA) for _ in range(rng.randint(150, 400))))
         for sp, p in bc.items():
@@ -112,6 +126,8 @@ def build(root, seed):
         w.writerow(row("OG0000003", "T4", "Carex_sylvatica", "loss holds", "no hit"))
         w.writerow(row("OG0000005", "T3", "Luzula_sylvatica", "check gene tree",
                        "ortholog-like hit on lu_f3orth of OG0000097", "lu_f3orth", "OG0000097"))
+        w.writerow(row("OG0000006", "T4", "Carex_sylvatica", "check gene tree",
+                       "ortholog-like hit on ca_f5orth of OG0000096", "ca_f5orth", "OG0000096"))
         w.writerow(row("OG0000105", "T3", "Luzula_sylvatica", "loss holds", "no hit"))
     os.makedirs(os.path.join(root, "analysis", "main"), exist_ok=True)
     with open(os.path.join(root, "analysis", "main", "candidates.tsv"), "w") as fh:
@@ -161,7 +177,7 @@ def main():
     cfg = ["--config", "config/gene_scan_analysis.yaml"]
     steps = [base + ["prepare"] + cfg + ["--diamond", a.diamond, "--families=OG0000003", "--open-calls",
                                          "--threads", "2"]]
-    for f in ("OG0000001", "OG0000003", "OG0000005"):
+    for f in ("OG0000001", "OG0000003", "OG0000005", "OG0000006"):
         steps.append(base + ["tree"] + cfg + ["--family", f, "--phylo-bin", a.phylo_bin, "--threads", "2"])
     steps.append(base + ["summarize"] + cfg)
     for cmd in steps:
@@ -172,8 +188,8 @@ def main():
             sys.exit(f"FAIL: {' '.join(cmd[2:4])} exited {p.returncode}")
     gt = os.path.join(root, "analysis", "gene_trees")
     fams = [x.strip() for x in open(os.path.join(gt, "families.txt")) if x.strip()]
-    check(fams == ["OG0000003", "OG0000001", "OG0000005"],
-          f"families: OG0000003 by name, OG0000001 and OG0000005 from their open calls ({fams})")
+    check(fams == ["OG0000003", "OG0000001", "OG0000005", "OG0000006"],
+          f"families: OG0000003 by name, the others from their open calls ({fams})")
     lab1 = {r["gene"]: r for r in csv.DictReader(open(os.path.join(gt, "OG0000001", "labels.tsv")), delimiter="\t")}
     check(lab1.get("lu_f1orth", {}).get("role") == "flagged" and lab1.get("ca_f1x", {}).get("role") == "flagged",
           "OG0000001's input holds both proteins the calls pointed at")
@@ -184,13 +200,15 @@ def main():
           csv.DictReader(open(os.path.join(gt, "calls_tree.tsv")), delimiter="\t")}
     want = {("OG0000001", "T3"): "loss rejected", ("OG0000001", "T4"): "loss holds",
             ("OG0000003", "T3"): "loss holds", ("OG0000003", "T4"): "loss rejected",
-            ("OG0000005", "T3"): "check gene tree"}
+            ("OG0000005", "T3"): "check gene tree", ("OG0000006", "T4"): "check gene tree"}
     for k, v in want.items():
         got = tv.get(k, {})
         check(got.get("verdict_tree") == v, f"{k[0]} {k[1]}: {v} (got {got.get('verdict_tree')}: "
               f"{got.get('reason_tree', '')[:120]})")
     check("no outgroup" in tv.get(("OG0000005", "T3"), {}).get("reason_tree", ""),
           "OG0000005: no outgroup, the gene-tree call stays open")
+    check("members of the family in its sister group" in tv.get(("OG0000006", "T4"), {}).get("reason_tree", ""),
+          "OG0000006: Carex's protein has a member of the family in its sister group, the call stays open")
     check(("OG0000105", "T3") not in tv, "a family without a tree is left alone")
     summ = open(os.path.join(gt, "summary_gene_trees.txt")).read()
     check("ca_f1x (OG0000002), the protein the call pointed at: outside the family's clade; sister group OG0000002"
