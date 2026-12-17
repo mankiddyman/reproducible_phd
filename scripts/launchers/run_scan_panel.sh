@@ -11,6 +11,7 @@
 # committed before this runs. miniprot from the phylo env (envs/phylo.yaml), DIAMOND from the OrthoFinder env, python
 # from the smk env.
 #   nohup setsid bash scripts/launchers/run_scan_panel.sh > logs/gene_scan/panel.log 2>&1 < /dev/null &
+#   CALL_ONLY=1 bash scripts/launchers/run_scan_panel.sh    (step 3 only, on the searches already there)
 # Check:  squeue -u "$USER" -n pn_prep,pn_search,pn_call ; cat <out>/panel/summary_panel.txt
 
 REPO=${REPO:-/netscratch/dep_mercier/grp_marques/Aaryan/reproducible_phd}
@@ -29,6 +30,12 @@ OUT=$(sed -n 's/^out: *//p' "$CFG" | sed 's/ *#.*//')/panel
 mkdir -p "$OUT/logs"
 SB="sbatch --parsable -A grp_marques -p normal --exclude=hpc15"
 P=workflow/scripts/comparative/scan_panel.py
+if [ "${CALL_ONLY:-0}" = "1" ]; then             # CALL_ONLY=1: the calls again, on the last run's searches
+  J2=$($SB -J pn_call -c 8 --mem=32G -t 04:00:00 -o "$OUT/logs/%x_%j.out" \
+       --wrap "$PY $P call --config $CFG --diamond $DM --threads 8") || exit 1
+  echo "[$(date '+%F %T')] call only: job $J2 (the searches of the last run are reused); then cat $OUT/summary_panel.txt"
+  exit 0
+fi
 echo "[$(date '+%F %T')] prepare: members, references and queries (Slurm; waited for)"
 J0=$($SB --wait -J pn_prep -c 8 --mem=32G -t 02:00:00 -o "$OUT/logs/%x_%j.out" \
      --wrap "$PY $P prepare --config $CFG --diamond $DM --threads 8")

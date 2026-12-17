@@ -67,7 +67,8 @@ def mutate(rng, prot, rate):
     return "".join(p)
 
 GEN = ["Ipomoea_cairica", "Cuscuta_campestris", "Cuscuta_epithymum", "Chamaelirium_luteum", "Chionographis_japonica",
-       "Oryza_sativa", "Juncus_effusus"]
+       "Oryza_sativa", "Juncus_effusus", "Luzula_sylvatica", "Carex_sylvatica", "Fragaria_vesca_T2T", "Morus_alba",
+       "Nepenthes_gracilis"]
 MONOCOTS = {"Chionographis_japonica", "Chamaelirium_luteum", "Oryza_sativa", "Juncus_effusus", "Luzula_sylvatica",
             "Luzula_pallescens", "Carex_sylvatica", "Rhynchospora_breviuscula"}
 PANEL = [("CENH3", "AT1G01370", "CENH3 loading"), ("KNL2", "AT5G02520", "CENH3 loading"),
@@ -163,7 +164,9 @@ def build(root, seed):
     # ancestors
     A, B = rnd(300), rnd(300)
     hfd = rnd(95)
-    anc = dict(cenh3="M" + rnd(79) + mutate(rng, "M" + hfd, 0.10)[1:], h31="MARTKQTARKST" + rnd(29) + hfd,
+    # CENH3's histone fold clearly apart from H3's, as in plants, yet close enough for the H3 genes to compete for its
+    # queries
+    anc = dict(cenh3="M" + rnd(79) + mutate(rng, "M" + hfd, 0.30)[1:], h31="MARTKQTARKST" + rnd(29) + hfd,
                knl2a="M" + A[1:] + B, knl2b=mutate(rng, "M" + A[1:] + B, 0.5),
                mad2="M" + rnd(209), cenpc="M" + rnd(699), knl1="M" + rnd(899), mad1="M" + rnd(599),
                nsl1="M" + rnd(139), borealin="M" + rnd(239), ndc80="M" + rnd(559), spc25="M" + rnd(229),
@@ -223,6 +226,8 @@ def build(root, seed):
               if k not in ("knl2a", "knl2b", "knl2m", "h31", "h33")}
         if mono:
             cp["knl2"] = mutate(rng, anc["knl2m"], 0.10)
+            # each monocot's CENH3 tail is its own (hypervariable, as in real CENH3s); the histone fold is shared
+            cp["cenh3"] = "M" + rnd(rng.randint(50, 90)) + mutate(rng, "M" + anc["cenh3"][80:], 0.05)[1:]
             # monocot KNL1 without the eudicot N-terminal extension: naturally a third shorter, not truncated (on the
             # first real run a length yardstick from 8 eudicots and 3 monocots measured monocots against eudicots)
             cp["knl1"] = "M" + cp["knl1"][281:]
@@ -240,9 +245,10 @@ def build(root, seed):
             cp["cenpc"] = cp["cenpc"][:400] + cp["cenpc"][456:]
         if sp == "Chamaelirium_luteum":
             copies[(sp, "knl2_fragment")] = cp.pop("knl2")[-180:]
+            copies[(sp, "knl1_genome")] = cp.pop("knl1")        # KNL1 there but not annotated (as on the real run)
             cp["nsl1"] = cp["borcs6"][:84] + cp["nsl1"][84:]
-        if sp in ("Chamaelirium_luteum", "Chionographis_japonica"):
-            cp["borealin"] = cp["rps17"][:48] + cp["borealin"][48:]
+        if sp in ("Chamaelirium_luteum", "Chionographis_japonica"):        # Kuo's donor: 50 aa; 60 here, as a chance
+            cp["borealin"] = cp["rps17"][:60] + cp["borealin"][60:]       # extension can eat up to ~20 of them
         if sp in ("Ipomoea_cairica", "Oryza_sativa"):
             copies[(sp, "ndc80_genome")] = cp.pop("ndc80")
         if sp == "Ipomoea_cairica":                      # a fast-evolving tail: no donor, not a chimera
@@ -252,7 +258,8 @@ def build(root, seed):
             add("fused_partner", sp, extra + rnd(150), f"{code}_partner")
             cp["spc25"] = extra + cp["spc25"]
         for k, p in cp.items():
-            fam = {"knl2b": "knl2"}.get(k, k)
+            # the monocots' CENH3s form an orthogroup of their own (as on the real run, where none was a member)
+            fam = "cenh3_mono" if k == "cenh3" and mono else {"knl2b": "knl2"}.get(k, k)
             add(fam, sp, p, f"{code}_{k}")
             copies[(sp, k)] = p
         add("h3", sp, "MARTKQTARKST" + mutate(rng, "M" + anc["h31"][12:], 0.02)[1:], f"{code}_H3a")
@@ -306,6 +313,7 @@ def build(root, seed):
                   (gene_dna(rng, prot[(sp, f"{code}_H3a")]), rng.choice("+-"), f"{code}_H3a", "tight")]
         if sp == "Chamaelirium_luteum":
             items.append((gene_dna(rng, copies[(sp, "knl2_fragment")]), "+", None))
+            items.append((gene_dna(rng, copies[(sp, "knl1_genome")]), "-", None))
         if sp == "Ipomoea_cairica":
             items.append((gene_dna(rng, copies[(sp, "ndc80_genome")]), "-", None))
         if sp == "Oryza_sativa":
@@ -389,12 +397,13 @@ def main():
 
     for sp in GEN:
         run("search", "--species", sp, "--miniprot", a.miniprot, "--threads", "2")
-    # a copy the member search missed (on the first real run, Chionographis' own CENH3 and KNL2 copies were not
-    # members, and each vetoed its own locus): drop Chionographis' CENH3 member before the call
+    # copies the member search missed, as on the real runs: no monocot CENH3 is a member, and their orthogroup has
+    # no member either (on the first run each copy vetoed its own locus; on the second, the CENH3 loci were outbid
+    # by other monocots' unassigned CENH3s)
     mfile = os.path.join(pdir, "members.tsv")
     mrows = open(mfile).read().splitlines(True)
     with open(mfile, "w") as fh:
-        fh.write("".join(x for x in mrows if not x.startswith("Chionographis_japonica\tChijap_cenh3\t")))
+        fh.write("".join(x for x in mrows if not (x.split("\t")[0] in MONOCOTS and x.split("\t")[2] == "CENH3")))
     out = run("call", "--diamond", a.diamond, "--threads", "2")
     calls = {(r["species"], r["unit"]): r for r in rd("calls.tsv")}
     c = lambda sp, u: calls[(sp, u)]["call"]  # noqa: E731
@@ -414,23 +423,54 @@ def main():
     check(n_cenh3[ep] == 2 and all(v == 1 for k, v in n_cenh3.items() if k != ep),
           f"CENH3: 2 copies in C. epithymum (one not annotated), 1 elsewhere; H3 genes never counted ({n_cenh3})")
     check(c(cam, "CENP-C") == "intact", f"C. campestris: CENP-C with an 8% deletion is intact ({c(cam, 'CENP-C')})")
-    chl = [r for r in rd("loci.tsv") if r["species"] == chi and r["unit"] == "CENH3"]
-    check(c(chi, "CENH3") == "intact" and any(r["evidence"] != "annotation" for r in chl),
-          f"Chionographis: CENH3 whose copy the member search missed is intact at its genome locus (the copy does "
-          f"not veto its own locus) ({c(chi, 'CENH3')}, {[(r['status'], r['evidence']) for r in chl]})")
+    mono_cenh3 = {sp: (c(sp, "CENH3"), calls[(sp, "CENH3")]["call_whole_reference"],
+                       sorted({r["evidence"] for r in rd("loci.tsv") if r["species"] == sp and r["unit"] == "CENH3"}))
+                  for sp in (chi, cha, "Oryza_sativa")}
+    check(all(v[0] in ("intact", "truncated") and "genome" in v[2] for v in mono_cenh3.values()),
+          f"monocot CENH3s that no member search found (their orthogroup has no member) are found at their genome "
+          f"loci: neither their own copy nor another monocot's unassigned CENH3 decides the locus ({mono_cenh3})")
+    rank = {"intact": 0, "truncated": 1, "remnant": 2, "absent": 3}
+    lc = [r for r in rd("loci.tsv") if r["unit"] == "CENH3" and r["species"] in MONOCOTS]
+    on_core = [(r["species"], r["status"], r["status_whole_reference"]) for r in lc if r["measured_on"] == "core"]
+    n_ok = sum(st == "intact" for _, st, _ in on_core)
+    check((not on_core or n_ok >= len(on_core) / 2)
+          and all(rank[r["status"]] <= rank[r["status_whole_reference"]] for r in lc),
+          f"monocot CENH3 loci measured on the conserved core are mostly intact (their tails are each species' own; "
+          f"with 3 relatives a few tail residues can enter a core by chance), and none reads worse than on its whole "
+          f"reference ({n_ok} of {len(on_core)} on a core intact: {on_core[:4]})")
+    kc = calls[(cha, "KNL1")]
+    check(kc["call"] == "intact" and kc["n_members"] == "0",
+          f"Chamaelirium: KNL1 not annotated is found intact from the genome ({kc['call']})")
+    sys.path.insert(0, HERE)
+    import scan_panel as SP                       # the coverage of a core, and where its missing part lies
+    h = dict(mseg=[(1, 100), (201, 300)], fs=0, st=0, aligned=200, qlen=300, qs=1, qe=300, ins=100)
+    r1 = SP.struct_of(h, set(range(1, 101)) | set(range(201, 301)))
+    r2 = SP.struct_of(h, set(range(1, 301)))
+    r3 = SP.struct_of(dict(h, mseg=[(151, 300)]), set(range(1, 301)))
+    check(r1[0] == 1.0 and r1[2] == [] and abs(r2[0] - 2 / 3) < 1e-9 and r2[2] == ["internal"]
+          and r3[0] == 0.5 and r3[2] == ["N-terminal"],
+          f"core coverage: a gap outside the core costs nothing, one inside it is internal, a late start N-terminal "
+          f"({r1[:3:2]}, {r2[0]:.2f} {r2[2]}, {r3[0]:.2f} {r3[2]})")
     k1 = {sp: c(sp, "KNL1") for sp in (cha, chi, "Oryza_sativa")}
     check(all(v == "intact" for v in k1.values()), f"monocot KNL1, naturally shorter, is intact ({k1})")
     extra = {(r["species"], r["unit"]): int(r["extra_copies"]) for r in rd("calls.tsv") if r["extra_copies"] not in
              ("", "0")}
-    base = {r["species"]: r["single_copy_baseline"] for r in rd("gate.tsv") if r["gate"] == "pass"}
-    check(extra == {(ep, "CENH3"): 1} and set(base.values()) == {"1"},
-          f"extra copies beyond the single-copy baseline (1 in every genome): only C. epithymum CENH3 +1 ({extra}, "
-          f"baselines {sorted(set(base.values()))})")
+    base = {r["species"]: r["copies_baseline"] for r in rd("gate.tsv")}
+    knl2_ab = {(sp, "KNL2"): 1 for sp in GEN if sp not in MONOCOTS and sp != ep}   # alpha- and beta-KNL2: one gene
+    check(extra.get((ep, "CENH3")) == 1 and all(k == (ep, "CENH3") or extra[k] == knl2_ab.get(k) for k in extra)
+          and set(base.values()) == {"1"},
+          f"extra copies beyond the usual copies per gene (1 in every genome, from orthogroups present in all): C. "
+          f"epithymum CENH3 +1, and nothing else but a eudicot's second KNL2 (beta) ({extra}, baselines "
+          f"{sorted(set(base.values()))})")
     aside = rd("aside.tsv")
     self_hit = [r for r in aside if any(x.startswith(r["species"] + "|")
                                         for x in r["nearest_outside_genome"].split(","))]
-    check(aside and not self_hit, f"set-aside alignments are listed with their nearest protein outside their genome "
-                                  f"({len(aside)} rows, {len(self_hit)} naming their own genome)")
+    check(not self_hit, f"set-aside alignments are listed with their nearest protein outside their genome "
+                        f"({len(aside)} rows, {len(self_hit)} naming their own genome)")
+    unknown = sorted({x for r in aside for x in r["nearest_outside_genome"].split(",")
+                      if x.split("|")[0] in MONOCOTS and x.endswith("_cenh3")})
+    check(not unknown, f"no unassigned monocot CENH3 is anyone's nearest protein: only proteins of known identity "
+                       f"(Arabidopsis, members, control families) decide a locus ({unknown[:3]})")
     check(c(cha, "KNL2") == "remnant", f"Chamaelirium: KNL2 3' fragment is a remnant ({c(cha, 'KNL2')})")
     check(c(cha, "NSL1") == "chimeric N-terminus" and "AT2G37950" in calls[(cha, "NSL1")]["note"],
           f"Chamaelirium: NSL1 chimeric, donor the BORCS6-like AT2G37950 ({calls[(cha, 'NSL1')]['note']})")

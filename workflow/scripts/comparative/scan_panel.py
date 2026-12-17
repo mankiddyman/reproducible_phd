@@ -27,23 +27,35 @@ Terms
   owner        each miniprot alignment's translation (miniprot --trans) is searched with DIAMOND (--sensitive)
                against all 21 proteomes plus the Arabidopsis proteome. An alignment counts for a gene only when its
                nearest protein outside its own genome is a member or an Arabidopsis locus of that gene, and the
-               alignment's query is of that gene (the genome's own copy at the locus, assigned or not, does not
-               decide: on the first run, copies the member search had missed vetoed their own loci). Unassigned
-               proteins that share an orthogroup with a gene's members (possibly missed copies) are skipped too;
-               unassigned proteins of other orthogroups count as other proteins. So an H3 gene
-               that the CENH3 query reaches is nearest to an H3 and is set aside, REV7 is nearest to REV7 and not to
-               MAD2
+               alignment's query is of that gene. Only proteins of known identity count: Arabidopsis's, the genes'
+               members and the control families'. The genome's own proteins do not (on the first run, copies the
+               member search had missed vetoed their own loci), nor do unassigned proteins of other genomes (on the
+               second run, other monocots' unassigned CENH3s outbid the CENH3 loci of Chionographis, Carex and
+               Juncus). The paralogs that must be kept apart all have Arabidopsis proteins: an H3 gene that the
+               CENH3 query reaches is nearest to an Arabidopsis H3 and is set aside, REV7 is nearest to REV7 and not
+               to MAD2, other kinases to other kinases and not to MPS1
+  core         the conserved core of a query as seen from a genome: the query positions that the best owned
+               alignment covers in at least half of the genome's nearest relatives that have one (the smallest
+               clade around the genome holding >= 3 of them; a member used as a query has one only where >= 3
+               genomes around the target were searched with it). Stretches that align in few relatives (a
+               CENH3 tail, the disordered middle of KNL1) are left out, and so are stretches the genome's own clade
+               lacks; on the second run, coverage of whole references called divergent genes truncated across Poales
+               and Chamaelirium's KNL1 a remnant
   locus        owned alignments of a gene that share coding sequence on one sequence, joined shortest first.
-               Coverage = aligned residues (M in miniprot's CIGAR) / reference length, so an internal deletion lowers
-               it even where the alignment spans the whole reference. miniprot can chain two neighbouring copies
+               Coverage = aligned residues (M in miniprot's CIGAR) of the query's core where one is known, else of
+               the whole query; an internal deletion lowers it even where the alignment spans the
+               whole reference. miniprot can chain two neighbouring copies
                across the gap between them as if it were an intron: an alignment whose coding segments fall in two
                annotated genes, or that would join two loci covering the same part of its query, is set aside as
                chained. One that joins loci covering different parts of its query (a gene with an intron longer than
                the 2-kb window, found in pieces there) joins them
 Calls per gene x genome (fixed before results)
   locus status         from the genome: intact = a clean alignment (no frameshift, no in-frame stop) over >= 90% of
-                       a reference; truncated = best clean alignment 50-90%; remnant = otherwise (frameshift or stop,
-                       or under 50%). A frameshift next to a splice junction of the alignment is not counted (miniprot
+                       a reference, or of its core where that reads better (the core only excuses stretches that
+                       relatives do not share; it never adds a missing part); truncated = best clean alignment
+                       50-90%; remnant = otherwise (frameshift or stop, or under 50%). calls.tsv and loci.tsv
+                       also give the call judged on whole references only (call_whole_reference), as the first two
+                       runs did. A frameshift next to a splice junction of the alignment is not counted (miniprot
                        explains a splice site placed a few bases off that way). Where the locus holds an annotated
                        copy of the gene, the copy's protein is judged too, against the genome's references (DIAMOND;
                        the best-scoring of the 2 nearest species, else outside the sister clade, else Arabidopsis): the
@@ -73,12 +85,15 @@ Calls per gene x genome (fixed before results)
   undetermined         the genome failed the detection gate
   copies               intact or truncated loci on the sequences OrthoFinder used (one haplotype set; of_regex), and
                        on all sequences searched. extra copies: copies on OrthoFinder's sequences beyond the genome's
-                       single-copy baseline, the median copies of the control families there (2 where that set holds
-                       two subgenomes or haplotypes, as in Dionaea)
+                       usual copies per gene, the median gene count over the orthogroups with a gene in every genome
+                       (2 in C. campestris, whose gene set holds two copies of nearly every gene). The control
+                       families cannot give it: they are single-copy in every genome by construction
   An annotated member with no owned locus (miniprot found nothing it owns) is called from its protein alone,
   noted "annotation only".
 Detection gate: 20 families with one gene in every genome and no panel member, searched the same way from the 2 nearest species; a genome
 must show >= 80% of them intact at an owned locus, else its calls are "undetermined".
+The gate cannot see genes that an assembly lacks: its families are annotated in every genome by construction
+(assembly completeness is compleasm's and BUSCO's job, step 4).
 Positive controls: each expected call (absent, remnant, truncated, chimeric N-terminus, present, copies>=2; "*core" =
 every core gene not listed for that species) against the call. absent and remnant are one level of loss: the paper's
 "absent" against our fragment, or the reverse, is a match at loss level. present = intact, truncated or chimeric.
@@ -131,6 +146,7 @@ FULL_LEN = 0.8             # full-length member: >= 80% of the median longest me
 INTACT, TRUNC, PART = 0.9, 0.5, 0.1
 CHIM_AA, CHIM_SHARE, CHIM_REF = 30, 0.15, 0.10
 GATE, N_CONTROLS = 0.8, 20
+CORE_MIN, CORE_SHARE = 3, 0.5  # conserved core: positions aligned in >= half of the genome's >= 3 nearest relatives
 EVALUE = "1e-5"            # DIAMOND searches for members and references
 OWN_EVALUE = "1e-3"        # owner of a translation, donor of an N-terminus
 MIN_TRANS = 30             # shorter translations are not classified
@@ -658,11 +674,18 @@ def parse_gff_trans(path, tag, sp):
             fs_ops = [i for i, (_, op) in enumerate(cg) if op in "FG"]
             junction = sum(1 for i in fs_ops if at_junction(cg, i))
             qn, qs, qe = at.get("Target", "? 0 0").split()[:3]
+            mseg, pos = [], int(qs)                     # query stretches aligned (M), 1-based; M and I use query
+            for n, op in cg:
+                if op == "M":
+                    mseg.append((pos, pos + n - 1))
+                if op in "MI":
+                    pos += n
             out.append(dict(species=sp, tag=tag, contig=f[0], start=int(f[3]), end=int(f[4]), strand=f[6],
                             score=float(f[5]), identity=float(at.get("Identity", 0)), query=qn,
                             qlen=int(paf[2]), qs=int(qs), qe=int(qe), aligned=m, ins=ins,
                             fs=(len(fs_ops) - junction) if cg else fs_tag, fs_junction=junction if cg else 0,
-                            st=int(tags.get("st", 0) or 0), trans=sta, cds=[]))
+                            st=int(tags.get("st", 0) or 0), trans=sta, cds=[],
+                            mseg=mseg or [(int(qs), int(qe))]))
             by_id[at.get("ID", f"#{len(out)}")] = out[-1]
             paf, sta = None, ""
     for h in out:
@@ -741,8 +764,25 @@ def cluster_loci(lst):
     return loci, chained
 
 
-def struct_of(h):
-    """(coverage, clean, parts missing) of one alignment"""
+def positions(h):
+    return {p for a, b in h["mseg"] for p in range(a, b + 1)}
+
+
+def struct_of(h, core=None):
+    """(coverage, clean, parts missing) of one alignment: of the query's conserved core where one is known (the
+    stretches missing are named by where they lie among the core's covered positions), else of the whole query"""
+    if core:
+        got = core & positions(h)
+        miss = core - got
+        parts = []
+        if miss:
+            first, last = (min(got), max(got)) if got else (max(core) + 1, max(core))
+            n_term = sum(1 for p in miss if p < first)
+            c_term = sum(1 for p in miss if p > last)
+            for k, n in (("N-terminal", n_term), ("internal", len(miss) - n_term - c_term), ("C-terminal", c_term)):
+                if n / len(core) >= PART:
+                    parts.append(k)
+        return len(got) / len(core), not (h["fs"] or h["st"]), parts
     cov = h["aligned"] / max(h["qlen"], 1)
     parts = []
     if (h["qs"] - 1) / max(h["qlen"], 1) >= PART:    # Target start and end are 1-based in the GFF
@@ -825,14 +865,15 @@ def cmd_call(a, cfg):
     write_fasta(tfa, seqs_t)
     own_rows = collections.defaultdict(list)
     for r in blastp(dmd, tfa, os.path.join(pdir, "union"), os.path.join(pdir, "owners.tsv"), a.threads, OWN_EVALUE,
-                    50, log, mode="--sensitive"):
+                    200, log, mode="--sensitive"):
         own_rows[r["q"]].append(r)
 
-    panel_fams = {gmap[k] for k in mem_unit if k in gmap}
-
     def owner_of(lbl):
-        """("gene", unit), ("control", family) or ("other", label); None for an unassigned protein in an orthogroup
-        with members of a gene: a copy the member search may have missed, which neither owns nor vetoes"""
+        """what a protein of known identity is: ("gene", unit) for a member or an Arabidopsis locus of a gene,
+        ("control", family), ("other", label) for any other Arabidopsis protein. None for every other protein of
+        another genome: it may be a copy the member search missed (on the second run, other monocots' unassigned
+        CENH3s outbid the CENH3 loci of Chionographis, Carex and Juncus), and the paralog families that must be kept
+        apart (H3 from CENH3, REV7 from MAD2, other kinases from MPS1) all have Arabidopsis proteins"""
         if lbl.startswith("AT|"):
             u = agi_unit.get(lbl[3:])
             return ("gene", u) if u else ("other", lbl)
@@ -840,15 +881,14 @@ def cmd_call(a, cfg):
         if (sp, g) in mem_unit:
             return ("gene", mem_unit[(sp, g)])
         f = gmap.get((sp, g), "")
-        return ("control", f) if f in cset else None if f in panel_fams else ("other", lbl)
+        return ("control", f) if f in cset else None
 
     n_kept = collections.Counter()
     for h in alns:
         q = Q[h["query"]]
         # the genome's own proteins do not count: its annotated copy at the locus, assigned or not, would decide
         # its own locus (on the first run, copies the member search had missed vetoed their own loci)
-        # nor do unassigned proteins in a gene's orthogroups elsewhere (in the test, other genomes' loci lost their
-        # owner to the missed copy)
+        # and only proteins of known identity vote (owner_of)
         rows = [r for r in own_rows.get(h["tid"], []) if not r["s"].startswith(h["species"] + "|")
                 and owner_of(r["s"]) is not None] if h["tid"] else []
         b = None
@@ -981,6 +1021,40 @@ def cmd_call(a, cfg):
               ["species", "gene", "unit", "kind", "n_terminal_aa", "share", "reference", "reference_start", "donor"],
               crow)
 
+    # conserved core of a query as seen from a genome: the positions its best owned alignment covers in at least half
+    # of the genome's nearest relatives that have one (the smallest clade around the genome holding >= CORE_MIN of
+    # them). Arabidopsis queries are searched everywhere; a member used as a query has a core where >= 3 genomes
+    # around the target were searched with it. Stretches that align in few relatives (a CENH3 tail, the disordered
+    # middle of KNL1) do not count as missing, nor do stretches the genome's own clade lacks; on the second run
+    # whole-protein coverage called divergent genes truncated across Poales and Chamaelirium's KNL1 a remnant
+    root = parse_newick(open(cfg["species_tree"]).read())
+    at_q = {qid for qid, q in Q.items() if q["kind"] == "gene"}
+    best_at = {}
+    for h in alns:
+        if h["owned"] and h["query"] in at_q:
+            k = (h["query"], h["species"])
+            if k not in best_at or h["aligned"] > best_at[k]["aligned"]:
+                best_at[k] = h
+    pos_at = {k: positions(h) for k, h in best_at.items()}
+    rings_of = {sp: outgroup_rings(root, {sp}) for sp in done}
+    core_memo = {}
+
+    def core_for(qid, sp):
+        if qid not in at_q:
+            return None
+        if (qid, sp) not in core_memo:
+            others, core = [], None
+            for ring in rings_of.get(sp, []):
+                others += [x for x in ring if (qid, x) in pos_at]
+                if len(others) >= CORE_MIN:
+                    break
+            if len(others) >= CORE_MIN:
+                cnt = collections.Counter(p for x in others for p in pos_at[(qid, x)])
+                c = {p for p, n in cnt.items() if n >= CORE_SHARE * len(others)}
+                core = c if len(c) >= MIN_CLAIM else None
+            core_memo[(qid, sp)] = core
+        return core_memo[(qid, sp)]
+
     # loci: the genome's evidence, and the annotated copy's protein where the locus holds one
     rank_st = {"intact": 0, "truncated": 1, "remnant": 2}
     loci = collections.defaultdict(list)                   # (sp, kind, name) -> loci
@@ -997,11 +1071,25 @@ def cmd_call(a, cfg):
             groups_l, chained = cluster_loci(lst)
             for hs_l in groups_l:
                 n_ch = sum(1 for h in chained if any(shared(h, x) > 0 for x in hs_l))
-                st = [(struct_of(h), h) for h in hs_l]
-                clean = [(x, h) for x, h in st if x[1]]
-                (cov, _, parts), bh = max(clean or st, key=lambda x: (x[0][0], x[1]["score"]))
-                g_status = ("intact" if clean and cov >= INTACT else "truncated" if clean and cov >= TRUNC
-                            else "remnant")
+                def judged(with_core):
+                    # the core only excuses: an alignment reads as the better of its whole-query and its core
+                    # coverage, so a stretch that relatives do not share is not called missing, and nothing is
+                    # called missing that the whole query would not show
+                    st = []
+                    for h in hs_l:
+                        r, b = struct_of(h), "whole reference"
+                        cr = core_for(h["query"], sp) if with_core else None
+                        if cr:
+                            rc = struct_of(h, cr)
+                            if rc[0] > r[0]:
+                                r, b = rc, "core"
+                        st.append((r, h, b))
+                    clean = [x for x in st if x[0][1]]
+                    (cov, _, parts), bh, b = max(clean or st, key=lambda x: (x[0][0], x[1]["score"]))
+                    return (("intact" if clean and cov >= INTACT else "truncated" if clean and cov >= TRUNC
+                             else "remnant"), cov, parts, bh, clean, b)
+                g_full, cov_full, _, _, _, _ = judged(False)
+                g_status, cov, parts, bh, clean, basis = judged(True)
                 ann, mems_here = [], []
                 for g in sorted({g for h in hs_l for g in h["genes"]}):
                     mm = next((x for x in [g] + kids.get(g, []) if (sp, x) in mem_unit), None)
@@ -1012,35 +1100,37 @@ def cmd_call(a, cfg):
                 pst = min(mems_here, key=lambda x: (rank_st[x["status"]], -x["cov"])) if mems_here else None
                 if pst and rank_st[pst["status"]] < rank_st[g_status]:
                     status, src, cov, parts = pst["status"], "annotation", pst["cov"], pst["parts"]
+                    basis = "annotated copy"
+                status_full = (pst["status"] if pst and rank_st[pst["status"]] < rank_st[g_full] else g_full)
                 q = Q[bh["query"]]
                 loci[(sp, kind, name)].append(dict(
                     species=sp, kind=kind, name=name, tag=bh["tag"], contig=bh["contig"],
                     start=min(h["start"] for h in hs_l), end=max(h["end"] for h in hs_l), strand=bh["strand"],
                     status=status, source=src, g_status=g_status, cov=cov, parts=parts if status == "truncated" else [],
+                    basis=basis, status_full=status_full, cov_full=cov_full,
                     clean=bool(clean), fs_junction=sum(h["fs_junction"] for h in hs_l), identity=bh["identity"],
                     ref=(pst["ref"] if src == "annotation" else f"{q['species']}|{q['gene']}"),
                     p_status=(pst["status"] if pst else ""), p_cov=(pst["cov"] if pst else None),
                     n_aln=len(hs_l), chained=n_ch, annotated=",".join(ann),
                     in_input=(bh["tag"] == "chr" and bool(rx.search(bh["contig"])))))
 
-    # detection gate and single-copy baseline
+    # detection gate, and each genome's usual copies per gene: the median gene count over the orthogroups that have a
+    # gene in every genome (2 where the gene set holds two subgenomes, haplotypes or a recent duplication). The
+    # control families cannot give it: they were chosen single-copy in every genome
+    uni = [g for g in groups.values() if all(g.get(x) for x in sp_list)]
     gate, grow, base = {}, [], {}
+    for sp in sp_list:
+        base[sp] = max(1, int(statistics.median(len(g[sp]) for g in uni))) if uni else 1
     for sp in sp_list:
         if sp not in done:
             gate[sp] = None
-            grow.append([sp, "", "", "not searched", ""])
+            grow.append([sp, "", "", "not searched", base[sp]])
             continue
         found = sum(1 for c in controls if any(L["status"] == "intact" for L in loci.get((sp, "control", c), [])))
         share = found / len(controls) if controls else 0.0
         gate[sp] = share >= GATE
-        # copies of a single-copy gene on the sequences OrthoFinder used: the genome's baseline (2 where that set
-        # holds two subgenomes or haplotypes)
-        cn = [sum(1 for L in loci.get((sp, "control", c), []) if L["status"] in ("intact", "truncated")
-                  and L["in_input"]) for c in controls]
-        cn = [x for x in cn if x > 0]
-        base[sp] = int(statistics.median(cn)) if cn else 1
         grow.append([sp, found, len(controls), "pass" if gate[sp] else "FAIL", base[sp]])
-    write_tsv(os.path.join(pdir, "gate.tsv"), ["species", "controls_found", "controls", "gate", "single_copy_baseline"],
+    write_tsv(os.path.join(pdir, "gate.tsv"), ["species", "controls_found", "controls", "gate", "copies_baseline"],
               grow)
 
     # calls
@@ -1050,7 +1140,8 @@ def cmd_call(a, cfg):
             L = loci.get((sp, "gene", u), [])
             mems = mem_by.get((u, sp), [])
             for x in sorted(L, key=lambda y: (ORDER[y["status"]], -y["cov"])):
-                lrows.append([sp, u, x["status"], x["source"], f"{x['cov']:.2f}", "+".join(x["parts"]),
+                lrows.append([sp, u, x["status"], x["source"], x["basis"], f"{x['cov']:.2f}", "+".join(x["parts"]),
+                              x["status_full"], f"{x['cov_full']:.2f}",
                               x["g_status"], x["clean"], x["fs_junction"], x["p_status"],
                               "" if x["p_cov"] is None else f"{x['p_cov']:.2f}", f"{x['identity']:.3f}", x["ref"],
                               x["tag"], x["contig"], x["start"], x["end"], x["strand"], x["in_input"],
@@ -1089,17 +1180,23 @@ def cmd_call(a, cfg):
                     elif c and c["kind"] == "extension":
                         note += ("; " if note else "") + (f"{g}: N-terminal {c['lead']} aa from {c['donor']} before "
                                                           f"the gene's own N-terminus (extension or fused gene model)")
+            # the same call with every locus judged on the whole reference (the grading of the first two runs)
+            call_full = call
+            if call in ("intact", "truncated", "remnant") and L:
+                call_full = next((k for k in ("intact", "truncated") if any(x["status_full"] == k for x in L)),
+                                 "remnant")
             n_in = sum(1 for x in L if x["status"] in ("intact", "truncated") and x["in_input"])
             n_all = sum(1 for x in L if x["status"] in ("intact", "truncated"))
-            extra = max(0, n_in - base[sp]) if sp in base else 0
-            calls[(sp, u)] = dict(call=call, n_in=n_in, n_all=n_all, extra=extra, note=note)
-            crows.append([sp, u, units[u]["complex"], call, n_in, n_all, base.get(sp, ""), extra, len(mems),
-                          ",".join(mems), note])
+            extra = max(0, n_in - base[sp]) if sp in base and sp in done else 0
+            calls[(sp, u)] = dict(call=call, call_full=call_full, n_in=n_in, n_all=n_all, extra=extra, note=note)
+            crows.append([sp, u, units[u]["complex"], call, call_full, n_in, n_all, base.get(sp, ""), extra,
+                          len(mems), ",".join(mems), note])
     write_tsv(os.path.join(pdir, "calls.tsv"),
-              ["species", "unit", "complex", "call", "copies_input", "copies_all", "single_copy_baseline",
-               "extra_copies", "n_members", "members", "note"], crows)
+              ["species", "unit", "complex", "call", "call_whole_reference", "copies_input", "copies_all",
+               "copies_baseline", "extra_copies", "n_members", "members", "note"], crows)
     write_tsv(os.path.join(pdir, "loci.tsv"),
-              ["species", "unit", "status", "evidence", "coverage", "missing", "genome_status", "genome_clean",
+              ["species", "unit", "status", "evidence", "measured_on", "coverage", "missing",
+               "status_whole_reference", "coverage_whole_reference", "genome_status", "genome_clean",
                "junction_frameshifts", "annotation_status", "annotation_coverage", "identity", "reference", "file",
                "contig", "start", "end", "strand", "in_orthofinder_input", "annotated_genes", "n_alignments",
                "n_chained"], lrows)
@@ -1118,30 +1215,34 @@ def cmd_call(a, cfg):
                         if d["set"] == "core" and x not in listed[sp]]
             else:
                 exp.append((sp, u, e, r.get("source", "")))
-    erows, tally = [], collections.Counter()
+    def verdict_of(e, c, call):
+        if c is None:
+            return "not tested (gene or species not in the run)"
+        if call in ("not searched", "undetermined"):
+            return f"not tested ({call})"
+        if e == "present":
+            return "match" if call in PRESENT else "MISMATCH"
+        if e in ("absent", "remnant"):
+            return "match" if call == e else "match (loss level)" if call in ("absent", "remnant") else "MISMATCH"
+        if e == "truncated":
+            return ("match" if call == "truncated" else
+                    "partial" if call in ("chimeric N-terminus", "remnant") else "MISMATCH")
+        if e == "chimeric N-terminus":
+            return ("match" if call == e else "partial (N-terminus missing, no chimera seen)"
+                    if call in ("truncated", "remnant") and "N-terminal" in c["note"] else "MISMATCH")
+        if e.startswith("copies>="):
+            return "match" if c["n_all"] >= int(e.split(">=")[1]) else "MISMATCH"
+        return f"unknown expectation {e}"
+
+    erows, tally, full_diff = [], collections.Counter(), []
     for sp, u, e, src in exp:
         c = calls.get((sp, u))
-        if c is None:
-            verdict = "not tested (gene or species not in the run)"
-        elif c["call"] in ("not searched", "undetermined"):
-            verdict = f"not tested ({c['call']})"
-        elif e == "present":
-            verdict = "match" if c["call"] in PRESENT else "MISMATCH"
-        elif e in ("absent", "remnant"):
-            verdict = ("match" if c["call"] == e else "match (loss level)" if c["call"] in ("absent", "remnant")
-                       else "MISMATCH")
-        elif e == "truncated":
-            verdict = ("match" if c["call"] == "truncated" else
-                       "partial" if c["call"] in ("chimeric N-terminus", "remnant") else "MISMATCH")
-        elif e == "chimeric N-terminus":
-            verdict = ("match" if c["call"] == e else
-                       "partial (N-terminus missing, no chimera seen)"
-                       if c["call"] in ("truncated", "remnant") and "N-terminal" in c["note"] else "MISMATCH")
-        elif e.startswith("copies>="):
-            verdict = "match" if c["n_all"] >= int(e.split(">=")[1]) else "MISMATCH"
-        else:
-            verdict = f"unknown expectation {e}"
+        verdict = verdict_of(e, c, c["call"] if c else "")
         tally[verdict.split(" (")[0]] += 1
+        if c and c["call_full"] != c["call"]:
+            vf = verdict_of(e, c, c["call_full"])
+            if vf != verdict:
+                full_diff.append((sp, u, e, c["call_full"], vf, c["call"], verdict))
         erows.append([sp, u, e, c["call"] if c else "", (c["n_all"] if c else ""), (c["note"] if c else ""),
                       verdict, src])
     write_tsv(os.path.join(pdir, "controls_check.tsv"),
@@ -1180,7 +1281,7 @@ def cmd_call(a, cfg):
     say("")
     say("detection gate (control families found intact):")
     for sp, f, n, gs, b in grow:
-        say(f"  {sp:<26} {f}/{n} {gs}, single-copy baseline {b}" if n != "" else f"  {sp:<26} {gs}")
+        say(f"  {sp:<26} {f}/{n} {gs}, usual copies per gene {b}" if n != "" else f"  {sp:<26} {gs}")
     say("")
     say(f"positive controls ({a.expected}): " + ", ".join(f"{v} {k}" for k, v in sorted(tally.items())))
     for r in erows:
@@ -1188,6 +1289,10 @@ def cmd_call(a, cfg):
             cl = f"{r[3]}, {r[4]} copies" if r[2].startswith("copies") else r[3]
             say(f"  {r[0]:<24} {r[1]:<13} expected {r[2]:<20} call {cl:<20} {r[6]}"
                 + (f"   [{r[5]}]" if r[5] else ""))
+    if full_diff:
+        say("  judged on whole references instead (the grading of the first two runs), these would read:")
+        for sp, u, e, cf, vf, c, v in full_diff:
+            say(f"    {sp:<24} {u:<13} expected {e:<20} call {cf:<20} {vf}   (now: {c}, {v})")
     ok = bool(erows) and not any(r[6].startswith(("MISMATCH", "not tested", "unknown")) for r in erows)
     say("PANEL PASSES the positive controls" if ok else
         "PANEL DOES NOT PASS the positive controls: fix the method before reading any other call")
@@ -1200,6 +1305,11 @@ def cmd_call(a, cfg):
             ss = [(r[1], r[4]) for r in trows if r[0] == t and r[5] in ("sister", "both")]
             say(f"  {t}: holo {len(hs)} ({'; '.join(f'{u} [{c}]' for u, c in hs) or '-'})")
             say(f"  {t}: sister or both {len(ss)} ({'; '.join(f'{u} [{c}]' for u, c in ss) or '-'})")
+    say("")
+    moved = collections.Counter((calls[k]["call_full"], calls[k]["call"]) for k in calls
+                                if calls[k]["call_full"] != calls[k]["call"])
+    say(f"calls judged on conserved cores instead of whole references: {sum(moved.values())} changed ("
+        + ", ".join(f"{n} {a} -> {b}" for (a, b), n in moved.most_common()) + "); calls.tsv has both")
     say("")
     say(f"calls per genome ({', '.join(ORDER)}):")
     for sp in sp_list:
@@ -1258,7 +1368,7 @@ def draw(pdir, units, calls, cen, erows, root, trs, note=""):
     """the calls on the declared species tree. Rows: genomes in tree order, so a change shared by a clade reads as an
     unbroken run down a column. Left: the tree, each holocentric lineage thick and dark from the branch where it
     arose, labelled with its transition (T2-T8). Columns: genes grouped by complex. Colour and a letter mark each
-    call (readable in greyscale); a corner triangle marks copies beyond the genome's single-copy baseline (the count
+    call (readable in greyscale); a corner triangle marks copies beyond the genome's usual copies per gene (the count
     is in calls.tsv); a white frame marks a published change reproduced, a yellow frame a published call not
     reproduced. note: printed above the title (figure_note in the config; the synthetic test says so there)."""
     import matplotlib
@@ -1373,7 +1483,7 @@ def draw(pdir, units, calls, cen, erows, root, trs, note=""):
             ag.plot([x0 + 0.1, x1 - 0.1], [cx_row, cx_row], color="black", lw=0.6, clip_on=False)
             ag.text((x0 + x1) / 2, cx_row - 0.15, c, ha="center", va="bottom", fontsize=7, clip_on=False)
     tri = Line2D([], [], marker=(3, 0, 0), color="black", lw=0, markersize=5,
-                 label="extra copies (beyond the genome's single-copy baseline)")
+                 label="extra copies (more than the genome's usual copies per gene)")
     handles = [Patch(facecolor=COLOURS[k], edgecolor="#9A9A9A", label=f"{k} ({LETTER.get(k) or 'no letter'})")
                for k in ("intact", "truncated", "chimeric N-terminus", "remnant", "absent", "undetermined")]
     handles += [Line2D([], [], color=dark, lw=2.2, label="holocentric lineage (T: where it arose)"),
