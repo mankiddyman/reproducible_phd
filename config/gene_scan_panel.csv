@@ -1,0 +1,58 @@
+unit,agi,arabidopsis_name,complex,set,note
+CENH3,AT1G01370,HTR12/CENH3,CENH3 loading,core,canonical H3 genes compete for its hits (a locus counts for CENH3 only if its nearest protein is a CENH3)
+KNL2,AT5G02520,alpha-KNL2,CENH3 loading,core,Kuo's KNL2 row; Neumann scores alpha and beta apart (both lost in holo Cuscuta)
+KNL2,AT1G58210,beta-KNL2 (EMB1674),CENH3 loading,core,SANTA domain (Pfam PF09133)
+NASP,AT4G37210,NASP,CENH3 loading,core,SHNi-TPR domain
+CENP-C,AT1G15660,CENP-C,CCAN,core,
+CENP-O,AT5G10710,CENP-O,CCAN,core,
+CENP-S,AT5G50930,MHF1,CCAN,core,
+CENP-X,AT1G78790,MHF2,CCAN,core,
+KNL1,AT2G04235,KNL1,KMN,core,
+ZWINT1,AT3G23910,ZWINT1.1,KMN,core,ZWINT1.2 (AT3G24255) is not a query: its protein models carry reverse-transcriptase domains
+MIS12,AT5G35520,MIS12,KMN,core,
+DSN1,AT3G27520,DSN1,KMN,core,
+NNF1,AT4G19350,NNF1/PMF1,KMN,core,
+NSL1,AT4G00525,NSL1.1,KMN,core,one gene for both Arabidopsis copies (as Kuo)
+NSL1,AT1G01715,NSL1.2,KMN,core,
+NDC80,AT3G54630,NDC80,KMN,core,
+NUF2,AT1G61000,NUF2,KMN,core,
+SPC24,AT3G08880,SPC24.1/MUN1,KMN,core,one gene for both Arabidopsis copies (as Kuo)
+SPC24,AT5G01570,SPC24.2,KMN,core,
+SPC25,AT3G48210,SPC25,KMN,core,
+BMF1,AT2G20635,BMF1 (BUB1-like),SAC,core,
+BMF2,AT2G33560,BMF2 (BUBR1),SAC,core,
+BMF3,AT5G05510,BMF3 (MAD3-like),SAC,core,
+BUB3.1/2,AT3G19590,BUB3.1,SAC,core,one gene for both Arabidopsis copies (Kuo's BUB3-1/2 row)
+BUB3.1/2,AT1G49910,BUB3.2,SAC,core,
+BUB3.3,AT1G69400,BUB3.3,SAC,core,
+MAD1,AT5G49880,MAD1,SAC,core,
+MAD2,AT3G25980,MAD2,SAC,core,REV7 (AT1G16590; HORMA domain) competes for its hits
+MPS1,AT1G77720,MPS1 kinase (PPK1),SAC,core,TAIR's MPS1 symbol (AT5G57880) is a different meiotic gene
+CDC20,AT4G33270,CDC20.1,SAC,scope,one gene for both Arabidopsis copies
+CDC20,AT4G33260,CDC20.2,SAC,scope,
+Aurora alpha,AT4G32830,AUR1,CPC,core,Kuo's AURORA row split into alpha (AUR1/2) and beta (AUR3)
+Aurora alpha,AT2G25880,AUR2,CPC,core,
+Aurora beta,AT2G45490,AUR3,CPC,core,the CPC's Aurora
+INCENP,AT5G55820,WYRD,CPC,core,
+Borealin,AT4G39630,BORR,CPC,core,
+Survivin-like,AT3G02400,BORI1,CPC,core,Kuo's SURVIVIN row; BORI1/2 are the plant Survivin-like FHA proteins (Komaki 2022)
+Survivin-like,AT4G14490,BORI2,CPC,core,
+SMC1,AT3G54670,SMC1/TTN8,cohesin,scope,
+SMC3,AT2G27170,SMC3/TTN7,cohesin,scope,
+SCC3,AT2G47980,SCC3,cohesin,scope,
+SYN1,AT5G05490,SYN1/REC8,cohesin,scope,
+SYN2,AT5G40840,SYN2/RAD21.1,cohesin,scope,
+SYN3,AT3G59550,SYN3/RAD21.2,cohesin,scope,
+SYN4,AT5G16270,SYN4/RAD21.3,cohesin,scope,Droseraceae SYN4 a/b are placed by gene trees later (step 8)
+SMC2,AT5G62410,SMC2-1/CAP-E1,condensin,scope,one gene for both Arabidopsis copies
+SMC2,AT3G47460,SMC2-2/CAP-E2,condensin,scope,
+SMC4,AT5G48600,SMC4/CAP-C,condensin,scope,
+CAP-H,AT2G32590,CAP-H,condensin,scope,condensin I
+CAP-D2,AT3G57060,CAP-D2,condensin,scope,condensin I
+CAP-G,AT5G37630,CAP-G,condensin,scope,condensin I
+CAP-H2,AT3G16730,CAP-H2/HEB2,condensin,scope,condensin II
+CAP-D3,AT4G15890,CAP-D3,condensin,scope,condensin II
+CAP-G2,AT1G64960,CAP-G2/HEB1,condensin,scope,condensin II
+SGO,AT3G10440,SGO1,shugoshin,scope,one gene for both Arabidopsis copies
+SGO,AT5G04320,SGO2,shugoshin,scope,
+TPXL6-short,AT5G37478,TPXL6-short,spindle,scope,lost in monocentric Drosera in the earlier screen
