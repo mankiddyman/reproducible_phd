@@ -324,9 +324,10 @@ def main():
         order_, roles_ = read_role_table(cfg["roles"])
         units_, _ = read_panel(a.panel)
         fig = os.path.join(sdir, "synteny.png")
-        draw(fig, fig_cases, pick_detail(fig_cases, order_, list(units_), roles_), order_, roles_, list(units_),
-             cfg.get("figure_note", ""))
-        print(f"figure: {fig} ({len(fig_cases)} cases from {bj})")
+        st = draw(fig, fig_cases, pick_detail(fig_cases, order_, list(units_), roles_), order_, roles_,
+                  list(units_), cfg.get("figure_note", ""))
+        print(f"figure: {fig} ({len(fig_cases)} cases from {bj}; micro-synteny of {st['rows']}, "
+              f"{st['links']} anchor links)")
         return
     wdir = os.path.join(sdir, "work")
     os.makedirs(wdir, exist_ok=True)
@@ -889,8 +890,9 @@ def main():
         roles = read_role_table(cfg["roles"])[1]
         detail = pick_detail(fig_cases, order, list(units), roles)
         if fig_cases:
-            draw(fig, fig_cases, detail, order, roles, list(units), cfg.get("figure_note", ""))
-            say(f"figure: {fig} (grid of {len(fig_cases)} cases; micro-synteny of {len(detail)})")
+            st = draw(fig, fig_cases, detail, order, roles, list(units), cfg.get("figure_note", ""))
+            say(f"figure: {fig} (grid of {len(fig_cases)} cases; micro-synteny of {st['rows']}, "
+                f"{st['links']} anchor links)")
         else:
             say("figure: nothing to draw (no case)")
     except ImportError:
@@ -1028,11 +1030,14 @@ def _draw_tracks(ax, b, fs):
     bot_frac = float(mid != int(mid))
     fx = lambda i: spread((i - mid) * s, bot_frac)  # noqa: E731
     ax.add_patch(Rectangle((-0.4, 0.62), 0.8, 0.22, color=GENE_C, lw=0))
-    xs, per = [0.0], b["per"]
+    xs = [0.0]
+    per = {int(k): v for k, v in b["per"].items()}      # blocks.json keeps the anchor offsets as strings
+    links = 0
     for o, _, _, i in b["anchors"]:
-        ax.add_patch(Rectangle((tx(i) - 0.4, 0.62), 0.8, 0.22, color=FOUND_C if o in per else LOST_C, lw=0))
+        ax.add_patch(Rectangle((tx(i) - 0.4, 0.62), 0.8, 0.22, color=FOUND_C if int(o) in per else LOST_C, lw=0))
         xs.append(tx(i))
-        for j in per.get(o, []):
+        for j in per.get(int(o), []):
+            links += 1
             ax.plot([tx(i), fx(j)], [0.62, 0.34], color=LINK_C, lw=0.5, zorder=0)
             ax.add_patch(Rectangle((fx(j) - 0.4, 0.12), 0.8, 0.22, color=FOUND_C, lw=0))
             xs.append(fx(j))
@@ -1062,6 +1067,7 @@ def _draw_tracks(ax, b, fs):
     for sp_ in ("top", "right", "left", "bottom"):
         ax.spines[sp_].set_visible(False)
     ax.tick_params(axis="y", length=0)
+    return links
 
 
 def draw(path, cases, detail, order, roles, unit_order, note=""):
@@ -1093,6 +1099,7 @@ def draw(path, cases, detail, order, roles, unit_order, note=""):
     det_h = (dhead_h + len(sp_list) * sphead_h + len(detail) * row_h + 0.45) if detail else 0.0
     H = note_h + head_h + collab_h + grid_h + leg_h + det_h + 0.1
     fig = plt.figure(figsize=(W, H))
+    n_links = 0
 
     def fx_(x_in):
         return x_in / W
@@ -1189,7 +1196,7 @@ def draw(path, cases, detail, order, roles, unit_order, note=""):
                          f"({(b['hi'] - b['lo'] + 1) / 1000:.0f} kb){'; ' + ', '.join(fl) if fl else ''}",
                          ha="left", va="top", fontsize=6.5, color="#555555")
                 ax2 = fig.add_axes([fx_(1.65), fy_(y + row_h - 0.06), fx_(W - 1.65 - 0.15), (row_h - 0.36) / H])
-                _draw_tracks(ax2, b, 6.5)
+                n_links += _draw_tracks(ax2, b, 6.5)
                 y += row_h
         lg = fig.add_axes([fx_(0.1), fy_(y + 0.4), fx_(W - 0.2), 0.3 / H])
         lg.axis("off")
@@ -1207,6 +1214,7 @@ def draw(path, cases, detail, order, roles, unit_order, note=""):
                  "its match", ha="left", va="top", fontsize=6.5, color="#555555")
     fig.savefig(path, dpi=200)
     plt.close(fig)
+    return dict(rows=len(detail), links=n_links)
 
 
 if __name__ == "__main__":

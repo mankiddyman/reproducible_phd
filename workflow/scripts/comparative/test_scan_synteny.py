@@ -39,6 +39,7 @@ import csv
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -395,6 +396,11 @@ def main():
                        cwd=root, capture_output=True, text=True)
     check(d.returncode == 0 and os.path.getmtime(fig) > t_before and "figure:" in d.stdout,
           f"--draw-only redraws the figure from blocks.json (exit {d.returncode}: {(d.stdout + d.stderr)[-200:]})")
+    m1 = re.search(r"micro-synteny of (\d+), (\d+) anchor links", out)
+    m2 = re.search(r"micro-synteny of (\d+), (\d+) anchor links", d.stdout)
+    check(bool(m1 and m2) and int(m1.group(2)) > 0 and m1.groups() == m2.groups(),
+          f"the figure joins anchors to their matches, the same in the run and in --draw-only "
+          f"({m1.groups() if m1 else None} / {m2.groups() if m2 else None})")
     check(len(rows) == len([r for r in csv.DictReader(open(os.path.join(
         root, "results/comparative/gene_scan/analysis/panel/calls.tsv")), delimiter="\t")
         if r["call"] in ("absent", "remnant")]), "every absent or remnant call is a case")
