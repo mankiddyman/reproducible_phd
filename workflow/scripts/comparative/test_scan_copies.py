@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_scan_copies.py -- scan_copies.py (plan step 8, genome-wide copy number) on synthetic family counts with
-planted events (plan step "Test each script on planted events").
+"""test_scan_copies.py -- scan_copies.py (plan step 8, genome-wide copy number, gains and decreases) on synthetic
+family counts with planted events (plan step "Test each script on planted events").
 
 A small repository is written to a temporary directory with the scan's real config/gene_scan.csv and declared tree,
 and scan_events.py's tables for the main run (genes.tsv, transitions.tsv with the declared tree's 7 transitions).
@@ -8,18 +8,23 @@ and scan_events.py's tables for the main run (genes.tsv, transitions.tsv with th
 families, absent in 2%, and in 3% of families one genome with three times its copies (gains on single branches, the
 noise a swap keeps); C. campestris holds every gene twice (two subgenomes).
 Planted
-  15 families      three times the copies in the holo species of 5 of the 7 transitions (clean otherwise)
+  15 families      three times the copies in the holo species of 5 of the 7 transitions (clean otherwise): gains
+  15 families      two copies everywhere, one in the holo species of 5 of the 7 transitions: decreases
   20 families      two copies everywhere but Juncus, which has one: a loss in Juncus, no gain in Luzula (T3) or the
-                   Cyperaceae (T4), since the outgroup (Oryza) has two
-Checks: T4's sister side is Juncus alone (Luzula is holocentric), its outgroup Oryza; T3's outgroup Oryza (the
-Cyperaceae are holocentric);
-C. campestris's usual copies read 2 and give no excess of sister gains at T8; the 15 planted families lead the
-ranking, each with its 5 holo gains (T3 and T4 count apart); the genome-wide test reaches p = 1/128; no Juncus-loss
-family gains at T3 or T4 although its holo side has twice the copies of Juncus; the panel's SYN4 family (a planted one) is listed with its 5
-gains; the top family is named by its planted Arabidopsis protein (DIAMOND); the figure is drawn. A second data set
-without the 15 families: the genome-wide test does not reach p = 1/128.
+                   Cyperaceae (T4), since the outgroup (Oryza) has two, and no decrease either: a sister decrease
+  the panel's calls.tsv: SYN4 at half its copies in the holo species of T2, T6 and T7; SYN3 (the same OrthoFinder
+                   family) at three times in Luzula (T3); CENH3 not searched in Juncus
+Checks (the genome-wide test at p_family <= 0.001 or <= 0.0001): T4's sister side is Juncus alone (Luzula is holocentric), its outgroup Oryza; T3's outgroup Oryza (the
+Cyperaceae are holocentric); C. campestris's usual copies read 2 and give no excess of sister gains at T8;
+gains: the 15 gain families lead the ranking, each with its 5 holo gains (T3 and T4 count apart), and the genome-wide
+test reaches p = 1/128; decreases: the same for the 15 decrease families; neither planted set has an event of the
+other direction; either direction: p = 1/128; the Juncus families are sister decreases at T3 and T4, no holo event,
+although their holo side has twice the copies of Juncus; the panel's SYN4 family (a planted gain family) is listed
+with its 5 gains; per panel gene: SYN4 decreases at T2, T6 and T7, SYN3 gains at T3, CENH3 skipped where Juncus is
+needed; the top gain family is named by its planted Arabidopsis protein (DIAMOND); the figure is drawn. A second data
+set without the planted families: no direction reaches p = 1/128.
 usage: python3 test_scan_copies.py [--diamond PATH] [--seed N] [--keep DIR]
-Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about half a minute.
+Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about a minute.
 """
 import argparse
 import csv
@@ -58,7 +63,7 @@ def build(root, rng, planted):
         species = [r["species_id"].strip() for r in csv.DictReader(fh) if r["species_id"].strip()]
     b = {sp: 2 if sp == "Cuscuta_campestris" else 1 for sp in species}
     fams, counts = [], []
-    planted_ids, juncus_ids = [], []
+    planted_ids, decrease_ids, juncus_ids = [], [], []
     n_fam = 4000
     for i in range(n_fam):
         fam = f"OG{i:07d}"
@@ -69,6 +74,12 @@ def build(root, rng, planted):
                 for x in H.split(","):
                     c[x] = 3
             planted_ids.append(fam)
+        elif planted and 15 <= i < 30:
+            c = {sp: 2 for sp in species}
+            for t, H, S in rng.sample(TRANS, 5):
+                for x in H.split(","):
+                    c[x] = 1
+            decrease_ids.append(fam)
         elif 100 <= i < 120:
             c = {sp: 2 for sp in species}
             c["Juncus_effusus"] = 1
@@ -122,8 +133,26 @@ def build(root, rng, planted):
         fh.write("species\tgene\tunit\tround\tbest_hit\tbitscore\tlength\tfamily\n")
         if planted_ids:
             fh.write(f"Cuscuta_epithymum\tx1\tSYN4\t1\tAT|x\t100\t300\t{planted_ids[0]}\n")
+            fh.write(f"Cuscuta_epithymum\tx3\tSYN3\t1\tAT|x\t100\t300\t{planted_ids[0]}\n")
         fh.write(f"Cuscuta_epithymum\tx2\tCENH3\t1\tAT|x\t100\t150\t{fams[500]}\n")
-    return planted_ids, juncus_ids
+    # the panel's calls: copies per gene and genome
+    syn4 = {sp: 2 * b[sp] for sp in species}
+    for t, H, S in TRANS:
+        if t in ("T2", "T6", "T7"):
+            for x in H.split(","):
+                syn4[x] = 1 * b[x]
+    syn3 = {sp: 1 * b[sp] for sp in species}
+    for x in ("Luzula_sylvatica", "Luzula_pallescens"):
+        syn3[x] = 3
+    with open(os.path.join(pdir, "calls.tsv"), "w") as fh:
+        fh.write("species\tunit\tcomplex\tcall\tcall_whole_reference\tcopies_input\tcopies_all\tcopies_baseline\t"
+                 "extra_copies\tn_members\tmembers\tnote\n")
+        for sp in species:
+            fh.write(f"{sp}\tSYN4\tcohesin\tintact\tintact\t{syn4[sp]}\t{syn4[sp]}\t1\t0\t1\tx\t\n")
+            fh.write(f"{sp}\tSYN3\tcohesin\tintact\tintact\t{syn3[sp]}\t{syn3[sp]}\t1\t0\t1\tx\t\n")
+            cl, n = ("not searched", "") if sp == "Juncus_effusus" else ("intact", str(b[sp]))
+            fh.write(f"{sp}\tCENH3\tCENH3 loading\t{cl}\t{cl}\t{n}\t{n}\t1\t0\t1\tx\t\n")
+    return planted_ids, decrease_ids, juncus_ids
 
 
 def main():
@@ -144,7 +173,7 @@ def main():
             fails.append(what)
 
     rng = random.Random(a.seed)
-    planted, juncus = build(os.path.join(root, "planted"), rng, True)
+    planted, decreased, juncus = build(os.path.join(root, "planted"), rng, True)
     p = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml", "--diamond", a.diamond,
                         "--threads", "2"], cwd=os.path.join(root, "planted"), capture_output=True, text=True)
     out = p.stdout + p.stderr
@@ -158,43 +187,68 @@ def main():
           "T4's sister side is Juncus alone; T3 and T4 are polarised by Oryza")
     m = re.search(r"T8: .*sister gains (\d+) \(([0-9.]+)%\)", out)
     check("Cuscuta_campestris 2" in out and m is not None and float(m.group(2)) < 5.0,
-          f"C. campestris's usual copies read 2, and T8 has no excess of sister gains ({m.group(0)[-40:] if m else None})")
-    rk = list(csv.DictReader(open(os.path.join(cdir, "ranked_copies.tsv")), delimiter="\t"))
-    top = [r["family"] for r in rk[:15]]
-    check(sum(f in planted for f in top) >= 13, f"the planted families lead the ranking ({sum(f in planted for f in top)} "
-          "of the top 15)")
-    kp = {r["family"]: int(r["k_holo"]) for r in rk if r["family"] in planted}
-    check(len(kp) == 15 and all(v == 5 for v in kp.values()),
-          f"each planted family has its 5 holo gains, T3 and T4 counted apart ({sorted(kp.values())})")
+          f"C. campestris's usual copies read 2, and T8 has no excess of sister gains ({m.group(0)[-60:] if m else None})")
+    rk_all = list(csv.DictReader(open(os.path.join(cdir, "ranked_copies.tsv")), delimiter="\t"))
     tiers = list(csv.DictReader(open(os.path.join(cdir, "copy_tiers.tsv")), delimiter="\t"))
-    gw = [r for r in tiers if r["set"] == "all" and r["test"] == "genome_wide" and "0.001" in r["k"]]
-    check(bool(gw) and float(gw[0]["p_swaps"]) <= 1 / 128 + 1e-9,
-          f"the genome-wide test reaches p = 1/128 on the planted data ({gw[0]['p_swaps'] if gw else None})")
+
+    def gw_p(rows, direction):
+        """the genome-wide test's p for all informative families, the smaller of its two thresholds"""
+        r = [float(x["p_swaps"]) for x in rows if x["direction"] == direction and x["set"] == "all"
+             and x["test"] == "genome_wide"]
+        return min(r) if r else None
+
+    for direction, fams, word in (("gain", planted, "gains"), ("decrease", decreased, "decreases")):
+        rk = [r for r in rk_all if r["direction"] == direction]
+        top = [r["family"] for r in rk[:15]]
+        check(sum(f in fams for f in top) >= 13, f"{word}: the planted families lead the ranking "
+              f"({sum(f in fams for f in top)} of the top 15)")
+        kp = {r["family"]: int(r["k_holo"]) for r in rk if r["family"] in fams}
+        check(len(kp) == 15 and all(v == 5 for v in kp.values()),
+              f"{word}: each planted family has its 5 holo {word}, T3 and T4 counted apart ({sorted(kp.values())})")
+        pv = gw_p(tiers, direction)
+        check(pv is not None and pv <= 1 / 128 + 1e-9, f"{word}: the genome-wide test reaches p = 1/128 at p_family <= 0.001 or 0.0001 ({pv})")
+    pv = gw_p(tiers, "either")
+    check(pv is not None and pv <= 1 / 128 + 1e-9, f"either direction: the genome-wide test reaches p = 1/128 ({pv})")
     cp = list(csv.DictReader(open(os.path.join(cdir, "copies.tsv")), delimiter="\t"))
+    wrong = [r for r in cp if (r["family"] in planted and "holo_decrease" in r["event"])
+             or (r["family"] in decreased and "holo_gain" in r["event"])]
+    check(not wrong, f"no planted family has a holo event of the other direction ({len(wrong)} rows)")
     jr = [r for r in cp if r["family"] in juncus and r["transition"] in ("T3", "T4")]
-    check(bool(jr) and all(r["event"] == "kept" for r in jr) and
+    check(bool(jr) and all(r["event"] == "sister_decrease" for r in jr) and
           all(float(r["holo_log2"]) - float(r["sister_log2"]) >= 1 for r in jr),
-          f"a copy lost in Juncus alone is no gain at T3 or T4, though the holo side has twice Juncus's copies "
-          f"({len(jr)} rows; events {sorted(set(r['event'] for r in jr))})")
+          f"a copy lost in Juncus alone is a sister decrease at T3 and T4, no holo gain, though the holo side has "
+          f"twice Juncus's copies ({len(jr)} rows; events {sorted(set(r['event'] for r in jr))})")
     nm = list(csv.DictReader(open(os.path.join(cdir, "named_copies.tsv")), delimiter="\t"))
-    syn = [r for r in nm if r["units"] == "SYN4"]
-    check(bool(syn) and syn[0]["k_holo"] == str(kp.get(planted[0], -1)),
+    kg = {r["family"]: int(r["k_holo"]) for r in rk_all if r["direction"] == "gain"}
+    syn = [r for r in nm if "SYN4" in r["units"]]
+    check(bool(syn) and syn[0]["holo_gains"] == str(kg.get(planted[0], -1)),
           f"the panel's SYN4 family is listed with its holo gains ({syn})")
-    first = rk[0]
+    uc = list(csv.DictReader(open(os.path.join(cdir, "unit_copies.tsv")), delimiter="\t"))
+    s4 = {r["transition"]: r["event"] for r in uc if r["unit"] == "SYN4"}
+    s3 = {r["transition"]: r["event"] for r in uc if r["unit"] == "SYN3"}
+    ce = {r["transition"] for r in uc if r["unit"] == "CENH3"}
+    check(all(s4.get(t) == "holo_decrease" for t in ("T2", "T6", "T7"))
+          and all(v == "kept" for t, v in s4.items() if t not in ("T2", "T6", "T7")) and len(s4) == 7,
+          f"per panel gene: SYN4 decreases at T2, T6 and T7 and nowhere else ({s4})")
+    check(s3.get("T3") == "holo_gain" and all(v == "kept" for t, v in s3.items() if t != "T3"),
+          f"per panel gene: SYN3, in SYN4's OrthoFinder family, gains at T3 alone ({s3})")
+    check(not ce & {"T2", "T3", "T4"} and ce == {"T5", "T6", "T7", "T8"},
+          f"per panel gene: CENH3 left out where Juncus (not searched) is a side or the outgroup ({sorted(ce)})")
+    first = [r for r in rk_all if r["direction"] == "gain"][0]
     want = f"AT9G{planted.index(first['family']):05d}" if first["family"] in planted else "?"
     check(first["arabidopsis_nearest"].startswith(want),
-          f"the top family is named by its planted Arabidopsis protein ({first['family']}: "
+          f"the top gain family is named by its planted Arabidopsis protein ({first['family']}: "
           f"{first['arabidopsis_nearest']}, want {want})")
     check(os.path.exists(os.path.join(cdir, "copies.png")) and "figure not drawn" not in out, "figure drawn")
     rng0 = random.Random(a.seed + 1000)
     build(os.path.join(root, "null"), rng0, False)
     q = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml"],
                        cwd=os.path.join(root, "null"), capture_output=True, text=True)
-    t0 = [r for r in csv.DictReader(open(os.path.join(root, "null", "results/comparative/gene_scan/analysis/copies/"
-                                                       "copy_tiers.tsv")), delimiter="\t")
-          if r["set"] == "all" and r["test"] == "genome_wide" and "0.001" in r["k"]] if q.returncode == 0 else []
-    check(bool(t0) and float(t0[0]["p_swaps"]) > 1 / 128 + 1e-9,
-          f"without planted families the genome-wide test does not reach p = 1/128 ({t0[0]['p_swaps'] if t0 else q.stderr[-300:]})")
+    t0 = list(csv.DictReader(open(os.path.join(root, "null", "results/comparative/gene_scan/analysis/copies/"
+                                               "copy_tiers.tsv")), delimiter="\t")) if q.returncode == 0 else []
+    ps = {d_: gw_p(t0, d_) for d_ in ("gain", "decrease", "either")}
+    check(q.returncode == 0 and all(v is not None and v > 1 / 128 + 1e-9 for v in ps.values()),
+          f"without planted families no direction reaches p = 1/128 ({ps if q.returncode == 0 else q.stderr[-300:]})")
     print(("ALL PASS" if not fails else f"{len(fails)} FAILED") + f" (seed {a.seed}; files in {root})")
     if fails:
         print(out[-3000:])

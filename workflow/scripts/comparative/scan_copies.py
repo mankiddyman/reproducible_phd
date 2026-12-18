@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""scan_copies.py -- do holocentric branches gain copies of the same gene families more often than chance?
+"""scan_copies.py -- do holocentric branches change the copy number of the same gene families, up or down, more often
+than chance?
 Step 8 of the plan "Branch-level loss scan over seven origins, verified on genomes", genome-wide (2026-12-18: every
-family, not only CENH3, SYN4 and the other panel genes; T3 and T4 count as two origins). Reads what scan_events.py
-wrote for the main run: <out>/main/genes.tsv (genes per species per family: OrthoFinder's root HOGs on OrthoFinder's
-input, one haplotype or collapsed set per genome) and transitions.tsv; the roles (config/gene_scan.csv) and the
-declared tree.
+family, not only CENH3, SYN4 and the other panel genes; T3 and T4 count as two origins; gains and decreases both, the
+user's request of the same day). Reads what scan_events.py wrote for the main run: <out>/main/genes.tsv (genes per
+species per family: OrthoFinder's root HOGs on OrthoFinder's input, one haplotype or collapsed set per genome) and
+transitions.tsv; the roles (config/gene_scan.csv) and the declared tree; the panel's calls.tsv for the panel genes.
 
 Copy number
   usual copies   b = a genome's median gene count over the families with genes in every genome (2 where the gene
@@ -14,31 +15,46 @@ Copy number
                  (T4: Juncus, because Luzula made its own transition, T3: with Luzula on the sister side a gain in
                  Luzula reads as a sister gain at T4); outgroup = mean over the monocentric species of the nearest
                  ring of the tree outside both that has any (T3: Oryza, because the Cyperaceae are holocentric).
-                 Juncus is the sister of both T3 and T4 (two origins, the user's decision of 2026-12-18): a copy that
-                 Juncus alone gained is a sister gain at both, so with no sister gain allowed (below) it cannot make a
-                 family count; and under a labelling that swaps both, Juncus is the holo side of both, so there the
-                 two count as one transition (one branch, one event; otherwise each Juncus gain counts twice and the
-                 swaps outscore a planted signal: synthetic data, p 0.02-0.12)
-  informative    the family has genes in every one of those species (whether it is there at all is step 2's question)
-  holo gain      holo >= sister + 1 and holo >= outgroup + 1 (at least twice the copies of both); sister gain: the
-                 same with holo and sister exchanged. The outgroup says on which side a difference arose: a copy lost
-                 in Juncus alone is no gain in Luzula or in the Cyperaceae
-Test (as step 3, gains in place of losses; scan_tiers.labellings): the 2^n labellings that exchange the holo and the
-sister side of any subset of transitions (128 for 7), the real one among them; tiers (families gained on >= k holo
-branches) against the swaps and against branch rates; the rate-adjusted genome-wide test (p_family = chance of at
-least as many holo gains at each branch's own gain rate; families with p_family <= alpha and no sister gain); the
-smallest possible p is 1/2^n. No sister gain, where step 3 allows one mono loss: copy numbers are noisier than
-presence, and with one sister gain allowed a swap of a single transition keeps nearly every planted family (4 holo
-gains and 1 sister gain), so the real labelling could not stand out (synthetic data: p 0.02-0.05 for 15 planted
-families gained on 5 of 7 branches; with none allowed, p = 1/128). --max-sister-gains changes it.
+                 Juncus is the sister of both T3 and T4 (two origins, the user's decision of 2026-12-18): a change
+                 that Juncus alone made is a sister event at both, so with no sister event allowed (below) it cannot
+                 make a family count; under a labelling that swaps both, Juncus is the holo side of both, so there the
+                 two count as one branch (one event, one rate; otherwise each Juncus event counts twice and the swaps
+                 outscore a planted signal: synthetic data, p 0.02-0.12); under a labelling that swaps neither,
+                 Juncus's events count once against a family
+  informative    the family has genes in every one of those species (whether it is there at all is step 2's question,
+                 so a decrease never reaches zero copies)
+  holo gain      holo >= sister + 1 and holo >= outgroup + 1 (at least twice the copies of both)
+  holo decrease  holo <= sister - 1 and holo <= outgroup - 1 (at most half the copies of both)
+  sister gain, sister decrease: the same with holo and sister exchanged. The outgroup says on which side a difference
+                 arose: a copy lost in Juncus alone is no gain in Luzula or in the Cyperaceae, and a copy Juncus
+                 gained is no decrease there
+  directions     gain, decrease, and either (an event is a gain or a decrease: does copy number move on holo branches
+                 at all, whichever way). Three tests: read a p of 1/128 in one of them against three tries
+Test, per direction (as step 3, events in place of losses; scan_tiers.labellings): the 2^n labellings that exchange
+the holo and the sister side of any subset of transitions (128 for 7), the real one among them; tiers (families with
+an event on >= k holo branches) against the swaps and against branch rates; the rate-adjusted genome-wide test
+(p_family = chance of at least as many holo events at each branch's own rate; families with p_family <= alpha and no
+sister event); the smallest possible p is 1/2^n. No sister event, where step 3 allows one mono loss: copy numbers are
+noisier than presence, and with one sister event allowed a swap of a single transition keeps nearly every planted
+family (4 holo events and 1 sister event), so the real labelling could not stand out (synthetic data: p 0.02-0.05 for
+15 planted families on 5 of 7 branches; with none allowed, p = 1/128). --max-sister-events changes it.
+Read p only at 1/2^n. The real labelling is not a typical one: it alone puts every two-species clade (T3, T4, T7) on
+the holo side, and a clade's mean changes less often than one genome's count, so its holo rates are the lowest; with
+families that differ in how often their copy number moves at all, that tilts the real labelling upwards. On 100
+synthetic data sets without planted events no direction reached p = 1/128; p <= 0.05 came up 0-5 times per direction
+and threshold (decreases: median p 0.19 at p_family <= 0.001). With 15 planted families on 5 of 7 branches, gains and
+decreases reach 1/128 (decreases in 2 of 24 seeds only at p_family <= 0.0001).
+The panel genes, per gene: the panel's own copies (calls.tsv copies_input: intact or truncated loci in OrthoFinder's
+input), against the same usual copies, the same sides and the same rules; SYN3 and SYN4, one OrthoFinder family, are
+apart here. Descriptive: no test.
 Outputs in <out>/copies/: copies.tsv (family x transition: relative copies of holo, sister and outgroup, event),
-copy_tiers.tsv, ranked_copies.tsv (families with >= 2 holo gains, by p_family; with --diamond each named by the
-Arabidopsis protein nearest its longest member), named_copies.tsv (the families of the panel genes), copies.png,
-summary_copies.txt.
+copy_tiers.tsv (per direction), ranked_copies.tsv (per direction, families with >= 2 holo events, by p_family; with
+--diamond each named by the Arabidopsis protein nearest its longest member), unit_copies.tsv (panel gene x transition),
+named_copies.tsv (the panel genes' families), copies.png, summary_copies.txt.
 usage: python3 scan_copies.py --config config/gene_scan_analysis.yaml [--diamond PATH] [--min-log2 1] [--threads 8]
        [--note TEXT]    (TEXT is written on the figure; the synthetic test writes that its data are synthetic)
-Run from the repository root after scan_events.py. numpy, pandas, PyYAML; matplotlib for the figure; DIAMOND only
-for the names.
+Run from the repository root after scan_events.py (and scan_panel.py for the panel genes). numpy, pandas, PyYAML;
+matplotlib for the figure; DIAMOND only for the names.
 """
 import argparse
 import collections
@@ -54,13 +70,19 @@ sys.path.insert(0, HERE)
 from scan_genome_check import PROTEINS, load_cfg, outgroup_rings, parse_newick, read_fasta  # noqa: E402
 from scan_tiers import fmt_p, tail_probs, tier_table  # noqa: E402
 
-N_NAMED = 40                  # families named by their nearest Arabidopsis protein
+N_NAMED = 40                  # families named per direction by their nearest Arabidopsis protein
+DIRECTIONS = (("gain", "gains", "Gains: holo \u2265 2\u00d7 sister and outgroup"),
+              ("decrease", "decreases", "Decreases: holo \u2264 \u00bd sister and outgroup"),
+              ("either", "changes", "Either direction"))
+REAL_C, SWAP_C = "#6a3d9a", "#c9c9c9"
 
 
 def labellings(d, max_abs, kmin, mmax, alphas, groups):
-    """scan_tiers.labellings for gains, where transitions with the same sister species (groups: lists of column
-    indices) become one when a labelling swaps all of them: their holo side is then one branch. Scores of every
-    labelling (0 = real): O, E [L, set, k]; C [L, set]; G [L, set, alpha]; N [L, set]; p_family under the real one"""
+    """scan_tiers.labellings for copy-number events. Transitions with the same sister species (groups: lists of
+    column indices) share that species: when a labelling swaps all of them it is their one holo branch (events and
+    informative flags merged, one rate); when it swaps none it is their one sister branch (its events count once
+    against a family). Scores of every labelling (0 = real): O, E [L, set, k]; C [L, set]; G [L, set, alpha];
+    N [L, set]; p_family under the real one"""
     T, HL, ML, INF, PRES = d["T"], d["HL"], d["ML"], d["INF"], d["PRES"]
     n = len(T)
     L = 2 ** n
@@ -74,15 +96,19 @@ def labellings(d, max_abs, kmin, mmax, alphas, groups):
         hs = (HL & ~swap) | (ML & swap)
         ms = (ML & ~swap) | (HL & swap)
         inf = INF.copy()
-        keep = list(range(n))
+        h_keep, m_keep = list(range(n)), list(range(n))
         for grp in groups:
-            if len(grp) > 1 and all(swap[i] for i in grp):
-                j = grp[0]
+            if len(grp) < 2:
+                continue
+            j = grp[0]
+            if all(swap[i] for i in grp):
                 hs[:, j] = hs[:, grp].any(1)
-                ms[:, j] = ms[:, grp].any(1)
                 inf[:, j] = inf[:, grp].any(1)
-                keep = [i for i in keep if i not in grp[1:]]
-        hs, ms, inf = hs[:, keep], ms[:, keep], inf[:, keep]
+                h_keep = [i for i in h_keep if i not in grp[1:]]
+            elif not any(swap[i] for i in grp):
+                ms[:, j] = ms[:, grp].any(1)
+                m_keep = [i for i in m_keep if i not in grp[1:]]
+        hs, inf, ms = hs[:, h_keep], inf[:, h_keep], ms[:, m_keep]
         KH, KM = hs.sum(1), ms.sum(1)
         holo_sp = set()
         for i in range(n):
@@ -116,51 +142,88 @@ def roles_table(path):
                 if (r.get("species_id") or "").strip()}
 
 
-def plot(d, O, E, G, alphas, mmax, path, note=""):
-    """Row 1: families gained on >= k holo branches: the real labelling (purple), each swapped labelling (grey), the
-    expectation from branch rates (dashes). Row 2: the rate-adjusted genome-wide test. Columns: all informative
-    families, families conserved in monocentric genomes."""
+def rename_k(s, word):
+    """scan_tiers' labels (losses, mono) in this scan's words"""
+    return (s.replace("holo losses", f"holo {word}").replace("mono", f"sister {word}")
+            .replace(" holo,", f" holo {word},"))
+
+
+def events(h, s, o, inf, thr):
+    """holo gain, sister gain, holo decrease, sister decrease (boolean arrays)"""
+    with np.errstate(invalid="ignore"):
+        hg = inf & (h - s >= thr) & (h - o >= thr)
+        sg = inf & (s - h >= thr) & (s - o >= thr)
+        hd = inf & (s - h >= thr) & (o - h >= thr)
+        sd = inf & (h - s >= thr) & (o - s >= thr)
+    return hg, sg, hd, sd
+
+
+def event_word(hg, sg, hd, sd):
+    w = [x for x, f in (("holo_gain", hg), ("holo_decrease", hd), ("sister_gain", sg), ("sister_decrease", sd)) if f]
+    return ",".join(w) if w else "kept"
+
+
+def plot(T, res, alphas, mmax, path, note=""):
+    """Rows: gains, decreases, either direction. Column 1: families with an event on >= k holo branches, all
+    informative families (real labelling purple, each swapped labelling grey, dashes: expected from branch rates).
+    Columns 2-3: the rate-adjusted genome-wide test (real labelling, diamond, against the swaps, grey), for all
+    informative families and for families conserved in monocentric genomes."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    n, L = len(d["T"]), O.shape[0]
-    fig, axes = plt.subplots(2, 2, figsize=(7.2, 5.6))
-    for s, title in enumerate(("all informative families", "conserved in monocentric genomes")):
-        ax = axes[0, s]
-        ks = np.arange(1, n + 1)
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator
+    n = len(T)
+    fig, axes = plt.subplots(3, 3, figsize=(7.2, 7.8), gridspec_kw={"width_ratios": [1.3, 1, 1]})
+    rng = np.random.default_rng(1)
+    ks = np.arange(1, n + 1)
+    for r, (dname, word, title) in enumerate(DIRECTIONS):
+        O, E, G = res[dname]["O"], res[dname]["E"], res[dname]["G"]
+        L = O.shape[0]
+        ax = axes[r, 0]
         for lab in range(1, L):
-            ax.plot(ks, O[lab, s, 1:], color="#c9c9c9", lw=0.6, zorder=1)
-        ax.plot(ks, E[0, s, 1:], color="black", lw=1, ls="--", zorder=2, label="expected from branch rates")
-        ax.plot(ks, O[0, s, 1:], color="#6a3d9a", lw=1.8, marker="o", ms=3.5, zorder=3, label="real labelling")
-        ax.plot([], [], color="#c9c9c9", lw=0.8, label=f"{L - 1} swapped labellings")
+            ax.plot(ks, O[lab, 0, 1:], color=SWAP_C, lw=0.6, zorder=1)
+        ax.plot(ks, E[0, 0, 1:], color="black", lw=1, ls="--", zorder=2)
+        ax.plot(ks, O[0, 0, 1:], color=REAL_C, lw=1.6, marker="o", ms=3.2, zorder=3)
         ax.set_yscale("symlog", linthresh=1)
         ax.set_xticks(ks)
-        ax.set_xlabel("holo branches with a gain, at least", fontsize=8)
-        ax.set_ylabel("families", fontsize=8)
-        ax.set_title(title, fontsize=8.5, loc="left")
+        ax.set_xlabel(f"holo branches with a {word[:-1]}, at least", fontsize=7.5)
+        ax.set_ylabel("families", fontsize=7.5)
+        ax.set_title(title, fontsize=8.5, loc="left", fontweight="bold")
         ax.tick_params(labelsize=7)
-        for sp_ in ("top", "right"):
-            ax.spines[sp_].set_visible(False)
-        ax2 = axes[1, s]
-        for j, a in enumerate(alphas):
-            v = G[:, s, j]
-            ax2.scatter(np.full(L - 1, j) + np.linspace(-0.18, 0.18, L - 1), v[1:], s=6, color="#9a9a9a", zorder=1)
-            ax2.scatter([j], [v[0]], s=40, marker="D", color="#6a3d9a", zorder=3)
-            p = float((v >= v[0] - 1e-12).mean())
-            ax2.text(j + 0.25, v[0], fmt_p(p, L), fontsize=7, va="center")
-        ax2.set_xticks(range(len(alphas)))
-        ax2.set_xticklabels([f"p_family \u2264 {a:g}\n\u2264 {mmax} sister gain" for a in alphas], fontsize=7)
-        ax2.set_xlim(-0.6, len(alphas) - 0.3)
-        ax2.set_ylabel("families", fontsize=8)
-        ax2.tick_params(labelsize=7)
-        for sp_ in ("top", "right"):
-            ax2.spines[sp_].set_visible(False)
-    axes[0, 0].legend(fontsize=6.5, frameon=False, loc="upper right")
-    axes[1, 0].set_title("rate-adjusted test: real labelling (diamond) against the swaps (grey)", fontsize=8.5,
-                         loc="left")
+        for c, s in ((1, 0), (2, 1)):
+            ax2 = axes[r, c]
+            for j, a in enumerate(alphas):
+                v = G[:, s, j]
+                ax2.scatter(j + rng.uniform(-0.18, 0.18, L - 1), v[1:], s=6, color="#9a9a9a", zorder=1)
+                ax2.scatter([j], [v[0]], s=36, marker="D", color=REAL_C, zorder=3)
+                p = float((v >= v[0] - 1e-12).mean())
+                ax2.annotate(fmt_p(p, L), (j, v[0]), xytext=(8, 0), textcoords="offset points", va="center",
+                             fontsize=7, color=REAL_C)
+            ax2.set_xticks(range(len(alphas)))
+            ax2.set_xticklabels([f"\u2264 {a:g}" for a in alphas], fontsize=7)
+            ax2.set_xlabel("p_family threshold", fontsize=7.5)
+            ax2.set_xlim(-0.6, len(alphas) - 0.2)
+            ax2.set_ylim(bottom=-0.5)
+            ax2.margins(y=0.15)
+            ax2.yaxis.set_major_locator(MaxNLocator(integer=True))
+            ax2.set_ylabel(f"families, no sister {word[:-1]}" if mmax == 0 else
+                           f"families, \u2264 {mmax} sister {word}", fontsize=7.5)
+            ax2.tick_params(labelsize=7)
+            if r == 0:
+                ax2.set_title("Test: all families" if s == 0 else "Test: conserved in mono", fontsize=8, loc="left")
+        for a_ in axes[r]:
+            for sp_ in ("top", "right"):
+                a_.spines[sp_].set_visible(False)
+    L = res[DIRECTIONS[0][0]]["O"].shape[0]
+    handles = [Line2D([], [], color=REAL_C, lw=1.6, marker="o", ms=4, label="real labelling"),
+               Line2D([], [], color=SWAP_C, lw=0.8, marker="o", ms=3, markerfacecolor="#9a9a9a",
+                      label=f"swapped labellings ({L - 1})"),
+               Line2D([], [], color="black", lw=1, ls="--", label="expected from branch rates")]
+    fig.tight_layout(rect=(0, 0.04, 1, 0.97 if note else 1))
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=7.5)
     if note:
         fig.suptitle(note, fontsize=9, fontweight="bold")
-    fig.tight_layout(rect=(0, 0, 1, 0.95 if note else 1))
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
@@ -169,8 +232,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--config", required=True)
     ap.add_argument("--diamond", help="names the top families by their nearest Arabidopsis protein")
-    ap.add_argument("--min-log2", type=float, default=1.0, help="a gain: at least this many doublings (default 1)")
-    ap.add_argument("--max-sister-gains", type=int, default=0, help="sister gains a family may have (default 0)")
+    ap.add_argument("--min-log2", type=float, default=1.0, help="an event: at least this many doublings (default 1)")
+    ap.add_argument("--max-sister-events", "--max-sister-gains", dest="max_sister", type=int, default=0,
+                    help="sister events a family may have (default 0)")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--note", default="")
     a = ap.parse_args()
@@ -178,6 +242,7 @@ def main():
     out = cfg["out"]
     run = os.path.join(out, "main")
     cdir = os.path.join(out, "copies")
+    pdir = os.path.join(out, "panel")
     os.makedirs(cdir, exist_ok=True)
     lines = []
 
@@ -203,11 +268,12 @@ def main():
         X = np.where(N > 0, np.log2(np.maximum(N, 1e-9) / base), np.nan)
     thr = a.min_log2
     say(f"plan step 8, genome-wide copy number (scan_copies.py): {F} families, {len(species)} genomes, "
-        f"{len(tr)} transitions; a gain = at least {2 ** thr:g}x the copies of both the sister and the outgroup")
+        f"{len(tr)} transitions; a gain = at least {2 ** thr:g}x the copies of both the sister and the outgroup, "
+        f"a decrease = at most 1/{2 ** thr:g} of both")
     odd = [f"{sp} {int(b)}" for sp, b in zip(species, base) if b != 1]
     say(f"usual copies per gene (median over the {int(every.sum())} families with genes in every genome): "
         + ((", ".join(odd) + (" (all others 1)" if (base == 1).any() else "")) if odd else "1 in every genome"))
-    T, HG, SG, INF, Hs, Ss, rows_t = [], [], [], [], [], [], []
+    T, HG, SG, HD, SD, INF, Hs, Ss, rows_t = [], [], [], [], [], [], [], [], []
     for _, r in tr.iterrows():
         t = r["transition"]
         H = [x for x in str(r["holo"]).split(",") if x in col]
@@ -227,69 +293,85 @@ def main():
         with warnings.catch_warnings():         # families absent from a whole side are not informative anyway
             warnings.simplefilter("ignore", RuntimeWarning)
             h, s, o = (np.nanmean(X[:, idx], axis=1) if len(idx) > 1 else X[:, idx[0]] for idx in (hi, si, oi))
-        hg = inf & (h - s >= thr) & (h - o >= thr)
-        sg = inf & (s - h >= thr) & (s - o >= thr)
+        hg, sg, hd, sd = events(h, s, o, inf, thr)
         T.append(t)
-        HG.append(hg)
-        SG.append(sg)
-        INF.append(inf)
+        for lst, v in ((HG, hg), (SG, sg), (HD, hd), (SD, sd), (INF, inf)):
+            lst.append(v)
         Hs.append(set(H))
         Ss.append(set(S_all))
-        rows_t.append((t, H, S, O_, h, s, o, inf, hg, sg))
+        rows_t.append((t, H, S, O_, h, s, o, inf, hg, sg, hd, sd))
+        ni = max(int(inf.sum()), 1)
         say(f"  {t}: holo {','.join(H)} | sister {','.join(S)} | outgroup {','.join(O_)}: {int(inf.sum())} "
-            f"informative families, holo gains {int(hg.sum())} ({hg.sum() / max(inf.sum(), 1):.1%}), sister gains "
-            f"{int(sg.sum())} ({sg.sum() / max(inf.sum(), 1):.1%})")
+            f"informative families; holo gains {int(hg.sum())} ({hg.sum() / ni:.1%}), decreases {int(hd.sum())} "
+            f"({hd.sum() / ni:.1%}); sister gains {int(sg.sum())} ({sg.sum() / ni:.1%}), decreases {int(sd.sum())} "
+            f"({sd.sum() / ni:.1%})")
     if not T:
         sys.exit("no transition with holo, monocentric sister and monocentric outgroup species")
-    HG, SG, INF = np.column_stack(HG), np.column_stack(SG), np.column_stack(INF)
-    d = dict(T=T, HL=HG, ML=SG, INF=INF, PRES=N > 0, species=species, H=Hs, S=Ss, n=F, genes=g)
+    HG, SG, HD, SD, INF = (np.column_stack(v) for v in (HG, SG, HD, SD, INF))
+    EV = {"gain": (HG, SG), "decrease": (HD, SD), "either": (HG | HD, SG | SD)}
     max_abs = int(cfg["conserved_in_mono"]["max_absent"])
     kmin = int(cfg["candidate_tier"]["min_holo_losses"])
-    mmax = a.max_sister_gains
+    mmax = a.max_sister
     alphas = [float(x) for x in cfg.get("family_alpha", [0.001, 0.0001])]
     sis = collections.defaultdict(list)
     for j, (t, H, S, O_, *_rest) in enumerate(rows_t):
         sis[tuple(sorted(S))].append(j)
     groups = [v for v in sis.values() if len(v) > 1]
     if groups:
-        say("  transitions with the same sister, one transition when a labelling swaps all of them: "
-            + "; ".join("+".join(T[j] for j in grp) for grp in groups))
-    O, E, C, G, NN, p_real = labellings(d, max_abs, kmin, mmax, alphas, groups)
-    tab = tier_table("main", d, O, E, C, G, NN, kmin, mmax, alphas)
-    tab["k"] = (tab["k"].str.replace("holo losses", "holo gains").str.replace("mono", "sister gains")
-                .str.replace(" holo,", " holo gains,"))
+        say("  transitions with the same sister: one holo branch when a labelling swaps all of them, one sister "
+            "branch when it swaps none: " + "; ".join("+".join(T[j] for j in grp) for grp in groups))
+    res, tabs = {}, []
+    for dname, word, _title in DIRECTIONS:
+        HL, ML = EV[dname]
+        d = dict(T=T, HL=HL, ML=ML, INF=INF, PRES=N > 0, species=species, H=Hs, S=Ss, n=F, genes=g)
+        O, E, C, G, NN, p_real = labellings(d, max_abs, kmin, mmax, alphas, groups)
+        tab = tier_table("main", d, O, E, C, G, NN, kmin, mmax, alphas)
+        tab["k"] = [rename_k(x, word) for x in tab["k"]]
+        tab.insert(0, "direction", dname)
+        tabs.append(tab)
+        res[dname] = dict(O=O, E=E, G=G, p=p_real)
+    tab = pd.concat(tabs, ignore_index=True)
     tab.to_csv(os.path.join(cdir, "copy_tiers.tsv"), sep="\t", index=False)
-    L = O.shape[0]
+    L = res["gain"]["O"].shape[0]
     say()
     say(f"tiers and the genome-wide test against {L - 1} swapped labellings (p = share of labellings scoring at least "
-        "as high as the real one):")
-    for _, r in tab.iterrows():
-        say(f"  {r['set']:<18} {r['test']:<12} {r['k']:<34} observed {r['observed']:>5}  swaps median "
-            f"{r['swaps_median']:>6.1f}, max {r['swaps_max']:>5}  {fmt_p(r['p_swaps'], L)}"
-            + (f"  (expected from branch rates {r['expected_branch_rates']:.1f})"
-               if r["test"] == "tier" and not np.isnan(r["expected_branch_rates"]) else ""))
+        "as high as the real one; tiers past the last count above 0 left out):")
+    for dname, word, _title in DIRECTIONS:
+        say(f" {word}:")
+        for _, r in tab[tab.direction == dname].iterrows():
+            if r["test"] == "tier" and r["observed"] == 0 and r["swaps_max"] == 0:
+                continue
+            say(f"  {r['set']:<18} {r['test']:<12} {r['k']:<40} observed {r['observed']:>5}  swaps median "
+                f"{r['swaps_median']:>6.1f}, max {r['swaps_max']:>5}  {fmt_p(r['p_swaps'], L)}"
+                + (f"  (expected from branch rates {r['expected_branch_rates']:.1f})"
+                   if r["test"] == "tier" and not np.isnan(r["expected_branch_rates"]) else ""))
     # per family x transition
     recs = []
-    for t, H, S, O_, h, s, o, inf, hg, sg in rows_t:
-        ev = np.where(~inf, "not informative", np.where(hg, "holo_gain", np.where(sg, "sister_gain", "kept")))
-        for i in np.where(inf | hg | sg)[0]:
+    for t, H, S, O_, h, s, o, inf, hg, sg, hd, sd in rows_t:
+        for i in np.where(inf)[0]:
             recs.append((g["family"].iat[i], t, round(float(h[i]), 3), round(float(s[i]), 3), round(float(o[i]), 3),
-                         ev[i]))
+                         event_word(hg[i], sg[i], hd[i], sd[i])))
     pd.DataFrame(recs, columns=["family", "transition", "holo_log2", "sister_log2", "outgroup_log2", "event"]).to_csv(
         os.path.join(cdir, "copies.tsv"), sep="\t", index=False)
-    kh, ks = HG.sum(1), SG.sum(1)
-    rk = pd.DataFrame(dict(family=g["family"], p_family=p_real, k_holo=kh,
-                           holo_gain_in=[",".join(T[j] for j in np.where(HG[i])[0]) for i in range(F)],
-                           k_sister=ks, sister_gain_in=[",".join(T[j] for j in np.where(SG[i])[0]) for i in range(F)],
-                           n_informative=INF.sum(1), n_genes=g["n_genes"] if "n_genes" in g else N.sum(1)))
-    rk = rk[rk.k_holo >= 2].sort_values(["p_family", "k_holo"], ascending=[True, False])
+    n_genes = g["n_genes"].to_numpy() if "n_genes" in g else N.sum(1)
+    rks = {}
+    for dname, word, _title in DIRECTIONS:
+        HL, ML = EV[dname]
+        kh, ks = HL.sum(1), ML.sum(1)
+        idx = np.where(kh >= 2)[0]
+        rk = pd.DataFrame(dict(direction=dname, family=g["family"].to_numpy()[idx], p_family=res[dname]["p"][idx],
+                               k_holo=kh[idx], holo_in=[",".join(T[j] for j in np.where(HL[i])[0]) for i in idx],
+                               k_sister=ks[idx], sister_in=[",".join(T[j] for j in np.where(ML[i])[0]) for i in idx],
+                               n_informative=INF.sum(1)[idx], n_genes=n_genes[idx]))
+        rks[dname] = rk.sort_values(["p_family", "k_holo"], ascending=[True, False])
     # names of the top families: the Arabidopsis protein nearest the longest member
     names = {}
-    pdir = os.path.join(out, "panel")
     ogt = os.path.join(cfg["orthofinder"], "Orthogroups", "Orthogroups.tsv")
-    if a.diamond and len(rk) and os.path.exists(ogt) and os.path.exists(os.path.join(pdir, "at_all.faa")):
+    want = set()
+    for rk in rks.values():
+        want |= set(rk.family.head(N_NAMED))
+    if a.diamond and want and os.path.exists(ogt) and os.path.exists(os.path.join(pdir, "at_all.faa")):
         from scan_panel import blastp, makedb
-        want = set(rk.family.head(N_NAMED))
         members = collections.defaultdict(list)
         with open(ogt) as fh:
             head = fh.readline().rstrip("\n").split("\t")
@@ -329,15 +411,18 @@ def main():
             if r["q"] not in names:
                 agi = r["s"].split("|")[-1]
                 names[r["q"]] = f"{agi} {desc.get(agi, '')}".strip()
-    rk.insert(1, "arabidopsis_nearest", [names.get(f, "") for f in rk.family])
-    rk.to_csv(os.path.join(cdir, "ranked_copies.tsv"), sep="\t", index=False)
-    say()
-    say(f"families with holo gains on >= 2 branches: {len(rk)}; the 25 with the smallest p_family "
-        "(chance of that many holo gains at the branches' own gain rates):")
-    for _, r in rk.head(25).iterrows():
-        say(f"  {r['family']:<12} p {r['p_family']:.1e}  holo gains {r['k_holo']} ({r['holo_gain_in']}), sister "
-            f"gains {r['k_sister']}{' (' + r['sister_gain_in'] + ')' if r['sister_gain_in'] else ''}, informative "
-            f"{r['n_informative']}  {str(r['arabidopsis_nearest'])[:70]}")
+    for dname in rks:
+        rks[dname].insert(2, "arabidopsis_nearest", [names.get(f, "") for f in rks[dname].family])
+    pd.concat(rks.values(), ignore_index=True).to_csv(os.path.join(cdir, "ranked_copies.tsv"), sep="\t", index=False)
+    for dname, word, _title in DIRECTIONS:
+        rk = rks[dname]
+        say()
+        say(f"families with holo {word} on >= 2 branches: {len(rk)}; the 10 with the smallest p_family (chance of "
+            f"that many holo {word} at the branches' own rates):")
+        for _, r in rk.head(10).iterrows():
+            say(f"  {r['family']:<12} p {r['p_family']:.1e}  holo {r['k_holo']} ({r['holo_in']}), sister "
+                f"{r['k_sister']}{' (' + r['sister_in'] + ')' if r['sister_in'] else ''}, informative "
+                f"{r['n_informative']}  {str(r['arabidopsis_nearest'])[:62]}")
     # the panel genes' families
     mfn = os.path.join(pdir, "members.tsv")
     if os.path.exists(mfn):
@@ -350,30 +435,67 @@ def main():
                 continue
             i = idx[fam]
             parts = []
-            for j, (t, H, S, O_, h, s, o, inf, hg, sg) in enumerate(rows_t):
+            for t, H, S, O_, h, s, o, inf, hg, sg, hd, sd in rows_t:
                 if inf[i]:
-                    parts.append(f"{t} {h[i] - s[i]:+.1f}" + ("*" if hg[i] else "~" if sg[i] else ""))
-            nrows.append((units, fam, int(kh[i]), int(ks[i]), float(p_real[i]) if not np.isnan(p_real[i]) else "",
+                    parts.append(f"{t} {h[i] - s[i]:+.1f}" + ("*" if hg[i] else "-" if hd[i] else "~" if sg[i] else
+                                                              "_" if sd[i] else ""))
+            nrows.append((units, fam, int(HG[i].sum()), int(HD[i].sum()), int(SG[i].sum()), int(SD[i].sum()),
                           " ".join(parts)))
         nrows.sort()
-        pd.DataFrame(nrows, columns=["units", "family", "k_holo", "k_sister", "p_family",
-                                     "holo_minus_sister_log2"]).to_csv(os.path.join(cdir, "named_copies.tsv"),
-                                                                       sep="\t", index=False)
+        pd.DataFrame(nrows, columns=["units", "family", "holo_gains", "holo_decreases", "sister_gains",
+                                     "sister_decreases", "holo_minus_sister_log2"]).to_csv(
+            os.path.join(cdir, "named_copies.tsv"), sep="\t", index=False)
+    # the panel genes, per gene (the panel's copies)
+    cfn = os.path.join(pdir, "calls.tsv")
+    if os.path.exists(cfn):
+        calls = pd.read_csv(cfn, sep="\t", dtype=str).fillna("")
+        cnt, cx = {}, {}
+        for r in calls.itertuples(index=False):
+            cx.setdefault(r.unit, r.complex)
+            try:
+                cnt[(r.species, r.unit)] = int(float(r.copies_input))
+            except ValueError:
+                pass
+        bsp = dict(zip(species, base))
+        urows, shown = [], []
+        for u in dict.fromkeys(calls["unit"]):
+            for t, H, S, O_, *_rest in rows_t:
+                sps = H + S + O_
+                vals = [cnt.get((x, u)) for x in sps]
+                if any(v is None for v in vals):
+                    continue                                    # not searched or not called in one of them
+                rel = {x: float(np.log2(v / bsp.get(x, 1.0))) if v > 0 else np.nan for x, v in zip(sps, vals)}
+                informative = all(v > 0 for v in vals)
+                hv, sv, ov = (float(np.mean([rel[x] for x in grp])) for grp in (H, S, O_))
+                if informative:
+                    ev_ = event_word(*(bool(x[0]) for x in events(np.array([hv]), np.array([sv]), np.array([ov]),
+                                                                    np.array([True]), thr)))
+                else:
+                    ev_ = "not informative (no copy in " + ",".join(x for x, v in zip(sps, vals) if v == 0) + ")"
+                fmt = (lambda grp: ",".join(f"{x} {cnt[(x, u)]}" for x in grp))
+                urows.append([u, cx.get(u, ""), t, fmt(H), fmt(S), fmt(O_),
+                              *(round(v, 2) if not np.isnan(v) else "" for v in (hv, sv, ov)), ev_])
+                if ev_.startswith("holo"):
+                    shown.append((cx.get(u, ""), u, t, ev_.split(",")[0].replace("_", " "), fmt(H), fmt(S), fmt(O_)))
+        pd.DataFrame(urows, columns=["unit", "complex", "transition", "holo_copies", "sister_copies",
+                                     "outgroup_copies", "holo_log2", "sister_log2", "outgroup_log2", "event"]).to_csv(
+            os.path.join(cdir, "unit_copies.tsv"), sep="\t", index=False)
         say()
-        say("the panel genes' families (holo minus sister, log2 of relative copies, per informative transition; "
-            "* holo gain, ~ sister gain):")
-        for units, fam, k1, k2, p, parts in nrows:
-            if k1 or k2:
-                say(f"  {units[:28]:<28} {fam:<12} holo gains {k1}, sister gains {k2}: {parts}")
-        say(f"  ({sum(1 for x in nrows if not (x[2] or x[3]))} other panel families: no gain on either side)")
+        say("the panel genes, per gene (the panel's intact or truncated loci in OrthoFinder's input; the same sides "
+            "and rules; descriptive): holo gains and decreases")
+        for c, u, t, e, hs_, ss_, os_ in sorted(shown):
+            say(f"  {c[:14]:<14} {u:<14} {t} {e:<14} holo {hs_} | sister {ss_} | outgroup {os_}")
+        say(f"  ({len(set(x[0] for x in urows) - set(x[1] for x in shown))} other panel genes: no holo gain or "
+            "decrease where informative)")
     try:
-        plot(d, O, E, G, alphas, mmax, os.path.join(cdir, "copies.png"), a.note or cfg.get("figure_note", ""))
+        plot(T, res, alphas, mmax, os.path.join(cdir, "copies.png"), a.note or cfg.get("figure_note", ""))
         say(f"figure: {cdir}/copies.png")
     except Exception as ex:  # the tables stand without the figure
         say(f"figure not drawn: {ex}")
     with open(os.path.join(cdir, "summary_copies.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
-    say(f"written: {cdir}/copies.tsv, copy_tiers.tsv, ranked_copies.tsv, named_copies.tsv, summary_copies.txt")
+    say(f"written: {cdir}/copies.tsv, copy_tiers.tsv, ranked_copies.tsv, unit_copies.tsv, named_copies.tsv, "
+        "summary_copies.txt")
 
 
 if __name__ == "__main__":
