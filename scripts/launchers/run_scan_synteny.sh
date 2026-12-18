@@ -5,6 +5,7 @@
 # searched with miniprot and DIAMOND blastx -> <out>/synteny/summary_synteny.txt, cases.tsv, slots.tsv, synteny.png
 # miniprot from the phylo env (envs/phylo.yaml), DIAMOND from the OrthoFinder env, python from the smk env.
 #   bash scripts/launchers/run_scan_synteny.sh        (prints the job id; the job runs on)
+#   AFTER=<job id> bash scripts/launchers/run_scan_synteny.sh   (starts after that job, e.g. the panel's call)
 # Check:  squeue -u "$USER" -n pn_syn ; cat <out>/synteny/summary_synteny.txt
 
 REPO=${REPO:-/netscratch/dep_mercier/grp_marques/Aaryan/reproducible_phd}
@@ -21,8 +22,10 @@ DM=$(readlink -f "$(ls -d .snakemake/conda/*/bin/diamond 2> /dev/null | head -n 
 OUT=$(sed -n 's/^out: *//p' "$CFG" | sed 's/ *#.*//')
 [ -s "$OUT/panel/calls.tsv" ] || { echo "no $OUT/panel/calls.tsv: run the panel's calls first"; exit 1; }
 mkdir -p "$OUT/synteny/logs"
-J=$(sbatch --parsable -A grp_marques -p normal --exclude=hpc15 -J pn_syn -c 16 --mem=64G -t 12:00:00 \
+DEP=""                                            # AFTER=<job id>: start once that job has ended well
+if [ -n "${AFTER:-}" ]; then DEP="-d afterok:$AFTER --kill-on-invalid-dep=yes"; fi
+J=$(sbatch --parsable -A grp_marques -p normal --exclude=hpc15 -J pn_syn -c 16 --mem=64G -t 12:00:00 $DEP \
       -o "$OUT/synteny/logs/%x_%j.out" \
       --wrap "$PY workflow/scripts/comparative/scan_synteny.py --config $CFG --miniprot $MP --diamond $DM --threads 16") \
   || exit 1
-echo "[$(date '+%F %T')] synteny: job $J; then cat $OUT/synteny/summary_synteny.txt"
+echo "[$(date '+%F %T')] synteny: job $J${AFTER:+ (after job $AFTER)}; then cat $OUT/synteny/summary_synteny.txt"

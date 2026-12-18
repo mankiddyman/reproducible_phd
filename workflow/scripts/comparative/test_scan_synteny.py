@@ -15,29 +15,35 @@ Planted (holo genome; panel call; expected verdict)
                                    same slot (the CENH3 fold is 25% from H3's, so the CENH3 queries reach it; its
                                    translation is nearer to the Arabidopsis H3, so it is set aside, and so is the H3
                                    gene's own annotated protein)
-  Chionographis KNL2      absent   slot empty: the gene deleted, its neighbours in place
+  Chionographis KNL2      absent   slot empty: the gene deleted, its neighbours in place; the slot comes from
+                                   Chamaelirium's remnant of KNL2 (its C-terminal 30%, not annotated: the sister's
+                                   remnant is a source, nearer than Oryza's intact copy)
+  Chamaelirium KNL2       remnant  fragment in its slot: that remnant, found from Oryza
   Chionographis Borealin  remnant  fragment in its slot: the C-terminal 30% only, not annotated
   Chionographis MPS1      absent   gap or sequence end: 300 N where the gene was
   C. epithymum MPS1       absent   slot empty: the gene's block inverted relative to C. campestris
   C. epithymum Survivin   absent   no syntenic block: the 40 genes around the gene each on a small contig of its own
                                    (an assembly in pieces there)
-  C. epithymum KNL2       absent   slot empty: found from Oryza, the only genome with KNL2 (a distant ring)
+  C. epithymum KNL2       absent   slot empty: found from a distant ring (Oryza intact, Chamaelirium's remnant)
   C. epithymum NNF1       absent   not tested: no genome has NNF1 (no source)
 Sources: Chamaelirium's CENH3 copy is not annotated (no member), so its source protein comes from the panel's alignment
 there (hits/<sp>.chr.gff); C. campestris' MPS1 is annotated, its member protein is used. Oryza is a second, more
 distant source for the T2 cases.
-Also: the figure is drawn, the inverted block reads rho < 0, every case is in cases.tsv.
+Also: the figure is drawn and --draw-only redraws it from blocks.json, the inverted block reads rho < 0, every case
+is in cases.tsv.
 usage: python3 test_scan_synteny.py [--miniprot PATH] [--diamond PATH] [--seed N] [--keep DIR]
 Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about a minute.
 """
 import argparse
 import csv
+import json
 import os
 import random
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -158,6 +164,8 @@ def build(root, rng, mp):
                         continue
                     elif u == "NNF1":
                         continue                                        # in no genome: no source
+                    elif sp == "Chamaelirium_luteum" and u == "KNL2":
+                        p, annotated = "M" + p[int(len(p) * 0.7):], False    # a remnant: the C-terminal 30%
                     elif u == "KNL2" and sp != "Oryza_sativa":
                         continue                                        # KNL2 only in Oryza (a distant source)
                     elif sp == "Chamaelirium_luteum" and u == "CENH3":
@@ -264,17 +272,22 @@ def build(root, rng, mp):
     expected = {("Chionographis_japonica", "CENH3"): "absent", ("Chionographis_japonica", "KNL2"): "absent",
                 ("Chionographis_japonica", "Borealin"): "remnant", ("Chionographis_japonica", "MPS1"): "absent",
                 ("Cuscuta_epithymum", "MPS1"): "absent", ("Cuscuta_epithymum", "Survivin-like"): "absent",
-                ("Cuscuta_epithymum", "KNL2"): "absent", ("Cuscuta_epithymum", "NNF1"): "absent"}
+                ("Cuscuta_epithymum", "KNL2"): "absent", ("Cuscuta_epithymum", "NNF1"): "absent",
+                ("Chamaelirium_luteum", "KNL2"): "remnant"}
     for sp in GEN:
         for u, _, _ in PG:
             call = expected.get((sp, u), "intact" if (sp, u) in locs else "absent")
             v = locs.get((sp, u))
-            if call == "intact" and v:
+            if call in ("intact", "remnant") and v:
                 ann = f"{v[4]}({u})" if isinstance(v[4], str) else ""
-                lrows.append([sp, u, "intact", "genome", "core", "0.98", "", "intact", "0.98", "intact", "True", 0,
+                cov = "0.98" if call == "intact" else "0.20"
+                lrows.append([sp, u, call, "genome", "core", cov, "", call, cov, call, "True", 0,
                               "", "", "0.9", "x|y", "chr", v[0], v[1], v[2], v[3], "True", ann, 1, 0])
             crows.append([sp, u, "x", call, call, 1, 1, 1, 0, 1, "", ""])
     for (sp, u), call in expected.items():
+        if (sp, u) == ("Chamaelirium_luteum", "KNL2"):
+            cc.append([sp, u, "remnant", call, 0, "", "match", "test"])
+            continue
         cc.append([sp, u, "present", call, 0, "", "MISMATCH" if u in ("CENH3", "MPS1") else "match", "test"])
     write_tsv(os.path.join(P, "loci.tsv"),
               ["species", "unit", "status", "evidence", "measured_on", "coverage", "missing",
@@ -330,7 +343,8 @@ def main():
             ("Cuscuta_epithymum", "MPS1"): "slot empty",
             ("Cuscuta_epithymum", "Survivin-like"): "no syntenic block",
             ("Cuscuta_epithymum", "KNL2"): "slot empty",
-            ("Cuscuta_epithymum", "NNF1"): "not tested"}
+            ("Cuscuta_epithymum", "NNF1"): "not tested",
+            ("Chamaelirium_luteum", "KNL2"): "fragment in its slot"}
     for k, v in want.items():
         got = rows.get(k, {}).get("verdict", "missing")
         check(got == v, f"{k[0]} {k[1]}: {v} (got {got})")
@@ -362,8 +376,25 @@ def main():
            and "H3" in g["nearest_protein"]]
     check(bool(h3g) and all(g["of_the_gene"] == "False" for g in h3g),
           "the annotated H3 gene in CENH3's slot is listed and not taken for CENH3")
-    check(os.path.exists(os.path.join(root, "results/comparative/gene_scan/analysis/synteny/synteny.png")),
-          "figure drawn")
+    kn = rows.get(("Chionographis_japonica", "KNL2"), {})
+    check("Chamaelirium_luteum" in kn.get("sources", "") and "remnant" in kn.get("sources", "")
+          and "(from Chamaelirium_luteum)" in kn.get("deciding_slot", ""),
+          "Chionographis KNL2 takes its slot from the sister's remnant (sources: "
+          f"{kn.get('sources', '')[:120]}; deciding: {kn.get('deciding_slot', '')[:60]})")
+    sdir = os.path.join(root, "results/comparative/gene_scan/analysis/synteny")
+    fig = os.path.join(sdir, "synteny.png")
+    check(os.path.exists(fig), "figure drawn")
+    bj = json.load(open(os.path.join(sdir, "blocks.json"))) if os.path.exists(os.path.join(sdir, "blocks.json")) \
+        else []
+    check(len(bj) == len(rows) and all(c["best"] is None or c["best"]["anchors"] for c in bj),
+          f"blocks.json holds every case ({len(bj)} of {len(rows)}) with its deciding block")
+    t_before = os.path.getmtime(fig) if os.path.exists(fig) else 0
+    shutil.copy(fig, fig + ".first.png") if os.path.exists(fig) else None
+    time.sleep(1.1)
+    d = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml", "--draw-only"],
+                       cwd=root, capture_output=True, text=True)
+    check(d.returncode == 0 and os.path.getmtime(fig) > t_before and "figure:" in d.stdout,
+          f"--draw-only redraws the figure from blocks.json (exit {d.returncode}: {(d.stdout + d.stderr)[-200:]})")
     check(len(rows) == len([r for r in csv.DictReader(open(os.path.join(
         root, "results/comparative/gene_scan/analysis/panel/calls.tsv")), delimiter="\t")
         if r["call"] in ("absent", "remnant")]), "every absent or remnant call is a case")

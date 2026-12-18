@@ -11,10 +11,14 @@ stretch can be searched with every sensitive tool at hand.
 Terms
   case      a gene x genome the panel calls absent or remnant (<out>/panel/calls.tsv), the published calls it does
             not reproduce among them (controls_check.tsv)
-  source    a genome where the panel found the gene intact or truncated at a locus on OrthoFinder's sequences
-            (loci.tsv), nearest first on the declared tree (the sister clade, then the next ring up), at most 3
-            genomes and 2 loci in each. The source protein is the annotated copy at that locus if it is a member of
-            the gene, else the translation of the panel's best alignment there
+  source    a genome where the panel found the gene at a locus on OrthoFinder's sequences (loci.tsv): intact,
+            truncated or a remnant. Nearest first on the declared tree (the sister clade, then the next ring up),
+            within a ring intact before truncated before remnant; at most 3 genomes and 2 loci in each. A remnant
+            marks the gene's place as well as an intact copy does: on 2026-12-17 Chionographis KNL2 took its slot
+            from Luzula, an intact copy two rings out, and landed in the wrong place, while Chamaelirium keeps a
+            remnant of KNL2 at the orthologous locus (Kuo 2025, Supp. Fig. 6). The source protein is the annotated
+            copy at that locus if it is a member of the gene, else the translation of the panel's best alignment
+            there
   anchors   the 15 annotated genes on each side of the source locus whose OrthoFinder family has at most 3x the
             genome's usual copies per gene in the source genome and between 1 and 3x in the case genome, and holds
             none of the gene's members (big families place nothing)
@@ -50,17 +54,22 @@ Verdicts (fixed before results)
                slot empty                every slot is empty and unflagged: the gene's place lies empty between
                                          conserved neighbours (the plan's case 1)
                no syntenic block         no source, or no block found from any source locus
-Outputs in <out>/synteny/: cases.tsv, slots.tsv, slot_evidence.tsv, slot_genes.tsv, summary_synteny.txt and
-synteny.png (micro-synteny of the published calls not reproduced, then cases whose verdict differs from the panel's
-call; a figure_note in the config is printed above it).
+Outputs in <out>/synteny/: cases.tsv, slots.tsv, slot_evidence.tsv, slot_genes.tsv, summary_synteny.txt,
+blocks.json (each case with the block of its deciding slot, for --draw-only) and synteny.png: A) every case as a
+cell of a genome x gene grid, genomes grouped by transition; B) micro-synteny of up to 16 cases, grouped by genome:
+published calls the panel does not reproduce, then slots empty in holocentric genomes, genes found in their slot,
+fragments in holocentric genomes (a figure_note in the config is printed above it).
 
 usage: python3 scan_synteny.py --config config/gene_scan_analysis.yaml [--miniprot P] [--diamond P] [--threads 8]
        [--cases S:U,S:U]    (only these cases, e.g. Chionographis_japonica:CENH3)
+       [--draw-only]        (redraw synteny.png from blocks.json and the config; no search, no miniprot or DIAMOND)
 Run from the repository root after scan_panel.py call. Standard library, PyYAML, miniprot and DIAMOND; matplotlib
 for the figure (skipped with a message if it is missing).
 """
 import argparse
 import collections
+import csv
+import json
 import os
 import re
 import shutil
@@ -90,9 +99,10 @@ MIN_TRANS = 30                # shorter translations are not judged
 MP_SLOT = ["--gff", "--trans", "--outs=0.1", "-p", "0.1", "--outc=0.05", "-N", "50"]
 MP_PASSES = (("", []), (".g10k", ["-G", "10k"]), (".g2k", ["-G", "2k"]))   # as the panel: 200, 10, 2 kb
 BX_PIECE, BX_STEP, BX_BITS = 20_000, 18_000, 35
-STATUS_RANK = {"intact": 0, "truncated": 1}
+STATUS_RANK = {"intact": 0, "truncated": 1, "remnant": 2}
 VERDICTS = ("gene in its slot", "fragment in its slot", "gap or sequence end", "slot empty", "no syntenic block",
             "not tested")
+DETAIL_MAX = 16               # micro-synteny rows in the figure
 
 
 # ------------------------------------------------------------------------------------------------ inputs
@@ -300,11 +310,24 @@ def main():
     ap.add_argument("--diamond")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--cases", default="", help="only these cases, as species:gene,species:gene")
+    ap.add_argument("--draw-only", action="store_true", help="redraw synteny.png from blocks.json; no search")
     a = ap.parse_args()
     cfg = load_cfg(a.config)
     t0 = time.time()
     pdir = os.path.join(cfg["out"], "panel")
     sdir = os.path.join(cfg["out"], "synteny")
+    if a.draw_only:
+        bj = os.path.join(sdir, "blocks.json")
+        if not os.path.exists(bj):
+            sys.exit(f"{bj} missing: run scan_synteny.py without --draw-only first")
+        fig_cases = load_blocks(bj)
+        order_, roles_ = read_role_table(cfg["roles"])
+        units_, _ = read_panel(a.panel)
+        fig = os.path.join(sdir, "synteny.png")
+        draw(fig, fig_cases, pick_detail(fig_cases, order_, list(units_), roles_), order_, roles_, list(units_),
+             cfg.get("figure_note", ""))
+        print(f"figure: {fig} ({len(fig_cases)} cases from {bj})")
+        return
     wdir = os.path.join(sdir, "work")
     os.makedirs(wdir, exist_ok=True)
     mp = a.miniprot or shutil.which("miniprot")
@@ -441,7 +464,7 @@ def main():
         ring_of = {x: i for i, ring in enumerate(rings) for x in ring}
         cand = [r for r in loci.get(u, []) if r["species"] != f and r["species"] in ring_of
                 and r["status"] in STATUS_RANK and r.get("in_orthofinder_input") == "True" and r["file"] == "chr"]
-        cand.sort(key=lambda r: (ring_of[r["species"]], rank.get(r["species"], 999), STATUS_RANK[r["status"]],
+        cand.sort(key=lambda r: (ring_of[r["species"]], STATUS_RANK[r["status"]], rank.get(r["species"], 999),
                                  -float(r["coverage"] or 0)))
         picked, per_sp = [], collections.Counter()
         for r in cand:
@@ -452,8 +475,8 @@ def main():
             per_sp[r["species"]] += 1
             picked.append(r)
         if not picked:
-            info["note"] = ("no source: no other genome has the gene intact or truncated on OrthoFinder's sequences "
-                            "with an annotation")
+            info["note"] = ("no source: no other genome has the gene (intact, truncated or a remnant) on "
+                            "OrthoFinder's sequences with an annotation")
             info["verdict"] = "not tested"
             continue
         clen = dict(lengths(G[f]["chr_fa"]))
@@ -509,13 +532,14 @@ def main():
                         hits.append((gf.pos[g][0], gf.pos[g][1], o))
             blocks = find_blocks(hits)
             src_rec = dict(species=src, locus=f"{r['contig']}:{ls}-{le}", status=r["status"],
-                           protein=swhat or "none", anchors=len(anchors), blocks=len(blocks))
+                           protein=swhat or "none", anchors=len(anchors), blocks=len(blocks), ring=ring_of[src])
             info["sources"].append(src_rec)
             for bi, b in enumerate(blocks):
                 genes_f = gf.by[b["contig"]]
                 cl = clen.get(b["contig"], genes_f[-1][1])
                 lo, hi, flags, iL, iR = slot_of(b, genes_f, cl)
                 rec = dict(case=ci, species=f, unit=u, source=src, source_locus=src_rec["locus"],
+                           source_ring=ring_of[src], source_status=r["status"],
                            contig=b["contig"], lo=lo, hi=hi, flags=flags, rho=b["rho"],
                            n_anchors=len(b["per"]), n_anchor_total=len(anchors), block=(b["lo"], b["hi"]),
                            iL=iL, iR=iR, per=b["per"], anchors=anchors, src_genes=genes,
@@ -779,7 +803,7 @@ def main():
         best = None
         for x in info["slots"]:
             k = ({"gene there": 0, "fragment there": 1, "empty": 2}.get(x.get("verdict"), 3),
-                 -max(x.get("clean_cov", 0), x.get("any_cov", 0), x.get("bx_cov", 0)))
+                 -max(x.get("clean_cov", 0), x.get("any_cov", 0), x.get("bx_cov", 0)), x.get("source_ring", 9))
             if best is None or k < best[0]:
                 best = (k, x)
         info["best"] = best[1] if best else None
@@ -852,15 +876,23 @@ def main():
                  f"{'; ' + ', '.join(b['flags']) if b['flags'] else ''}") if b else i["note"]
         say(f"  {i['species']:<24} {i['unit']:<14} {i['call']:<8} -> {i['verdict']:<20} {extra}")
     say()
+    fig_cases = []
+    for info in case_info:
+        cc = ctrl.get((info["species"], info["unit"]), {})
+        fig_cases.append(dict(species=info["species"], unit=info["unit"], call=info["call"], verdict=info["verdict"],
+                              published=cc.get("expected", ""), pub_verdict=cc.get("verdict", ""),
+                              pub_source=cc.get("source", ""), note=info["note"], best=block_record(info.get("best"))))
+    with open(os.path.join(sdir, "blocks.json"), "w") as fh:
+        json.dump(fig_cases, fh)
     fig = os.path.join(sdir, "synteny.png")
     try:
-        sel = mism + [i for i in case_info if i not in mism and i["verdict"] == "gene in its slot"]
-        sel = [i for i in sel if i.get("best")][:10]
-        if sel:
-            draw(fig, sel, genomes, cfg.get("figure_note", ""))
-            say(f"figure: {fig}")
+        roles = read_role_table(cfg["roles"])[1]
+        detail = pick_detail(fig_cases, order, list(units), roles)
+        if fig_cases:
+            draw(fig, fig_cases, detail, order, roles, list(units), cfg.get("figure_note", ""))
+            say(f"figure: {fig} (grid of {len(fig_cases)} cases; micro-synteny of {len(detail)})")
         else:
-            say("figure: nothing to draw (no published call missed and no gene found in its slot)")
+            say("figure: nothing to draw (no case)")
     except ImportError:
         say("figure not drawn: matplotlib is missing")
     secs = round(time.time() - t0)
@@ -871,84 +903,308 @@ def main():
 
 
 # ------------------------------------------------------------------------------------------------ figure
-def draw(path, sel, genomes, note=""):
-    """one row per case, its deciding slot: the source locus with its anchors (top), the case genome's block with the
-    slot (bottom), a line from each anchor to its gene in the block. x = annotated genes counted from the gene
-    (top) or from the slot (bottom), in the source's direction"""
+GENE_C, FRAG_C, FOUND_C, LOST_C, LINK_C = "#6a3d9a", "#b79fd0", "#2c5d8f", "#c9c9c9", "#9a9a9a"
+GAP_C, NOBLK_C = "#bdbdbd", "#efefef"
+GROUP = {"T2": 1, "T3": 2, "T4": 2, "T5": 3, "T6": 4, "T7": 4, "T8": 5}
+
+
+def read_role_table(path):
+    """config/gene_scan.csv -> (species in config order, {species: transition, role, centromere})"""
+    order, out = [], {}
+    with open(path, newline="") as fh:
+        for r in csv.DictReader(fh):
+            sp = (r.get("species_id") or "").strip()
+            if sp:
+                order.append(sp)
+                out[sp] = dict(transition=(r.get("transition") or "").strip(), role=(r.get("role") or "").strip(),
+                               centromere=(r.get("centromere") or "").strip())
+    return order, out
+
+
+def role_tag(r):
+    role, t = r.get("role", ""), r.get("transition", "").replace(" ", "/")
+    if role == "holo":
+        return f"holo {t}"
+    if role.startswith("mono sister"):
+        return f"mono {t}"
+    if role == "outgroup":
+        return "outgroup"
+    return role
+
+
+def short(sp):
+    g, _, s = sp.replace("_T2T", "").partition("_")
+    return f"{g[0]}. {s.replace('_', ' ')}" if s else sp
+
+
+def block_record(b):
+    """the deciding slot of a case -> what the figure needs, JSON-ready (blocks.json)"""
+    if not b:
+        return None
+    keep = ("source", "source_locus", "source_ring", "source_status", "contig", "lo", "hi", "flags", "rho",
+            "n_anchors", "n_anchor_total", "verdict", "iL", "iR", "src_mid", "clean_cov", "any_cov", "bx_cov",
+            "gene_cov", "evidence")
+    d = {k: b.get(k) for k in keep}
+    d["anchors"] = [[o, g, f, i] for o, g, f, i in b["anchors"]]
+    d["per"] = {str(o): list(v) for o, v in b["per"].items()}
+    return d
+
+
+def load_blocks(path):
+    with open(path) as fh:
+        cases = json.load(fh)
+    for c in cases:
+        b = c.get("best")
+        if b:
+            b["per"] = {int(k): v for k, v in b["per"].items()}
+            b["anchors"] = [tuple(x) for x in b["anchors"]]
+    return cases
+
+
+def pick_detail(cases, order, unit_order, roles, cap=DETAIL_MAX):
+    """the cases drawn as micro-synteny: published calls the panel does not reproduce, slots empty in holocentric
+    genomes, genes found in their slot, fragments in holocentric genomes (that order, up to cap), then grouped by
+    genome in config order"""
+    rank = {sp: i for i, sp in enumerate(order)}
+    uo = {u: i for i, u in enumerate(unit_order)}
+    holo = {sp for sp, r in roles.items() if r.get("role") == "holo"}
+
+    def pri(c):
+        if (c.get("pub_verdict") or "").startswith("MISMATCH"):
+            return 0
+        if c["verdict"] == "slot empty" and c["species"] in holo:
+            return 1
+        if c["verdict"] == "gene in its slot":
+            return 2
+        if c["verdict"] == "fragment in its slot" and c["species"] in holo:
+            return 3
+        return None
+    sel = [c for c in cases if c.get("best") and pri(c) is not None]
+    sel.sort(key=lambda c: (pri(c), rank.get(c["species"], 999), uo.get(c["unit"], 999)))
+    sel = sel[:cap]
+    sel.sort(key=lambda c: (rank.get(c["species"], 999), uo.get(c["unit"], 999)))
+    return sel
+
+
+def _slot_style(verdict, flags):
+    """per-slot verdict and flags -> (face, hatch, text colour, mark)"""
+    gap, end = "gap" in flags, "sequence end" in flags
+    mark = "N" if gap else ("end" if end else "")
+    if verdict == "gene there":
+        return GENE_C, None, "white", mark
+    if verdict == "fragment there":
+        return FRAG_C, None, "black", mark
+    if gap or end:
+        return GAP_C, None, "black", mark
+    return "white", "////", "black", mark
+
+
+def _case_style(verdict):
+    """per-case verdict -> (face, edge, hatch, text colour)"""
+    return {"gene in its slot": (GENE_C, GENE_C, None, "white"),
+            "fragment in its slot": (FRAG_C, FRAG_C, None, "black"),
+            "gap or sequence end": (GAP_C, GAP_C, None, "black"),
+            "slot empty": ("white", "black", "/////", "black"),
+            "no syntenic block": (NOBLK_C, "#9a9a9a", None, "#555555")}.get(verdict, ("white", "#bbbbbb", None,
+                                                                                         "#777777"))
+
+
+def _draw_tracks(ax, b, fs):
+    """one case's deciding slot: the source locus with its anchors (top), the case genome's block with the slot
+    (bottom), a line from each anchor to its gene in the block; x = annotated genes in order (not to scale), counted
+    from the gene (top) or the slot (bottom), in the source's direction"""
+    from matplotlib.patches import Rectangle
+    s = 1 if b["rho"] > 0 else -1
+
+    def spread(x, frac):        # where the gene or slot lies between two genes, the genes beside it move out
+        return x + (0.5 if x > 0 else -0.5) * frac
+    top_frac = float(b["src_mid"] != int(b["src_mid"]))
+    tx = lambda i: spread(i - b["src_mid"], top_frac)  # noqa: E731
+    iL, iR = b["iL"], b["iR"]
+    if iL is not None and iR is not None:
+        mid = (iL + iR) / 2
+    else:
+        mid = (iL if iL is not None else iR) + (0.5 * s if iL is not None else -0.5 * s)
+    bot_frac = float(mid != int(mid))
+    fx = lambda i: spread((i - mid) * s, bot_frac)  # noqa: E731
+    ax.add_patch(Rectangle((-0.4, 0.62), 0.8, 0.22, color=GENE_C, lw=0))
+    xs, per = [0.0], b["per"]
+    for o, _, _, i in b["anchors"]:
+        ax.add_patch(Rectangle((tx(i) - 0.4, 0.62), 0.8, 0.22, color=FOUND_C if o in per else LOST_C, lw=0))
+        xs.append(tx(i))
+        for j in per.get(o, []):
+            ax.plot([tx(i), fx(j)], [0.62, 0.34], color=LINK_C, lw=0.5, zorder=0)
+            ax.add_patch(Rectangle((fx(j) - 0.4, 0.12), 0.8, 0.22, color=FOUND_C, lw=0))
+            xs.append(fx(j))
+    ins = [fx(i) for i in (iL, iR) if i is not None]
+    if len(ins) == 2:
+        x0, x1 = min(ins) + 0.45, max(ins) - 0.45
+    else:
+        d = 1 if ins[0] < 0 else -1                       # the slot lies on the gene's side of the anchor
+        x0, x1 = sorted((ins[0] + 0.45 * d, ins[0] + (ONE_GENES - 0.5) * d))
+    if x1 - x0 < 0.6:
+        x0, x1 = (x0 + x1) / 2 - 0.3, (x0 + x1) / 2 + 0.3
+    face, hatch, tcol, mark = _slot_style(b.get("verdict", ""), b.get("flags") or [])
+    ax.add_patch(Rectangle((x0, 0.08), x1 - x0, 0.30, facecolor=face, edgecolor="black", lw=0.8, hatch=hatch,
+                           zorder=3))
+    if mark:
+        ax.text((x0 + x1) / 2, 0.23, mark, ha="center", va="center", fontsize=fs, zorder=4, color=tcol)
+    span = max(abs(x) for x in xs + [x0, x1]) + 1
+    ax.set_xlim(-span, span)
+    ax.set_ylim(-0.02, 1.0)
+    ax.set_xticks([])
+    ring = b.get("source_ring")
+    rl = "sister clade" if ring == 0 else (f"outgroup ring {ring}" if ring is not None else "source")
+    st = b.get("source_status") or ""
+    ax.set_yticks([0.73, 0.23])
+    ax.set_yticklabels([f"{short(b['source'])} {b['source_locus'].split(':')[0]}\n({rl}{', ' + st if st else ''})",
+                        f"{b['contig']}\n(this genome)"], fontsize=fs)
+    for sp_ in ("top", "right", "left", "bottom"):
+        ax.spines[sp_].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+
+
+def draw(path, cases, detail, order, roles, unit_order, note=""):
+    """A) every case in a genome x gene grid (genomes in config order, a line between lineages; colour = synteny
+    verdict, letter = the panel's call, triangle = a published call, thick border = one the panel does not
+    reproduce); B) micro-synteny of the chosen cases, grouped by genome"""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Rectangle
+    from matplotlib.patches import Polygon, Rectangle
 
-    found_c, lost_c, gene_c, frag_c, link_c = "#2c5d8f", "#c9c9c9", "#6a3d9a", "#b79fd0", "#9a9a9a"
-    n = len(sel)
-    h_in = 1.5 * n + 0.75 + (0.3 if note else 0)
-    fig, axes = plt.subplots(n, 1, figsize=(7.2, h_in), squeeze=False)
-    for ax, info in zip(axes[:, 0], sel):
-        b = info["best"]
-        s = 1 if b["rho"] > 0 else -1
-        # x: genes counted from the gene (top) or the slot (bottom); where the gene or slot lies between two genes,
-        # the genes on either side move out by half a gene so that the gene's box and the slot have room
-        def spread(x, frac):
-            return x + (0.5 if x > 0 else -0.5) * frac
-        top_frac = float(b["src_mid"] != int(b["src_mid"]))
-        tx = lambda i: spread(i - b["src_mid"], top_frac)  # noqa: E731
-        if b["iL"] is not None and b["iR"] is not None:
-            mid = (b["iL"] + b["iR"]) / 2
-        else:
-            mid = (b["iL"] if b["iL"] is not None else b["iR"]) + (0.5 * s if b["iL"] is not None else -0.5 * s)
-        bot_frac = float(mid != int(mid))
-        fx = lambda i: spread((i - mid) * s, bot_frac)  # noqa: E731
-        ax.add_patch(Rectangle((-0.4, 0.62), 0.8, 0.22, color=gene_c, lw=0))
-        xs_all = [0.0]
-        for o, _, _, i in b["anchors"]:
-            ax.add_patch(Rectangle((tx(i) - 0.4, 0.62), 0.8, 0.22, color=found_c if o in b["per"] else lost_c, lw=0))
-            xs_all.append(tx(i))
-            for j in b["per"].get(o, []):
-                ax.plot([tx(i), fx(j)], [0.62, 0.34], color=link_c, lw=0.5, zorder=0)
-                ax.add_patch(Rectangle((fx(j) - 0.4, 0.12), 0.8, 0.22, color=found_c, lw=0))
-                xs_all.append(fx(j))
-        ins = [fx(i) for i in (b["iL"], b["iR"]) if i is not None]
-        if len(ins) == 2:
-            x0, x1 = min(ins) + 0.45, max(ins) - 0.45
-        else:
-            d = 1 if ins[0] < 0 else -1                   # the slot lies on the gene's side of the anchor
-            x0, x1 = sorted((ins[0] + 0.45 * d, ins[0] + (ONE_GENES - 0.5) * d))
-        if x1 - x0 < 0.6:
-            x0, x1 = (x0 + x1) / 2 - 0.3, (x0 + x1) / 2 + 0.3
-        v = b.get("verdict", "")
-        face = gene_c if v == "gene there" else frag_c if v == "fragment there" else "white"
-        ax.add_patch(Rectangle((x0, 0.08), x1 - x0, 0.30, facecolor=face, edgecolor="black", lw=0.8,
-                               hatch=None if face != "white" else "////", zorder=3))
-        if "gap" in b["flags"]:
-            ax.text((x0 + x1) / 2, 0.23, "N", ha="center", va="center", fontsize=7, zorder=4,
-                    color="white" if face == gene_c else "black")
-        span = max(abs(x) for x in xs_all + [x0, x1]) + 1
-        ax.set_xlim(-span, span)
-        ax.set_ylim(-0.02, 1.0)
-        ax.set_yticks([0.73, 0.23])
-        ax.set_yticklabels([f"{b['source'].replace('_', ' ')}\n{b['source_locus'].split(':')[0]}",
-                            f"{info['species'].replace('_', ' ')}\n{b['contig']} {b['lo'] / 1e6:.2f} Mb"],
-                           fontsize=7)
-        for sp_ in ("top", "right", "left"):
-            ax.spines[sp_].set_visible(False)
-        ax.tick_params(axis="y", length=0)
-        ax.tick_params(axis="x", labelsize=7)
-        sl = b["hi"] - b["lo"] + 1
-        ax.set_title(f"{info['unit']} in {info['species'].replace('_', ' ')}: panel {info['call']}, synteny "
-                     f"{info['verdict']} ({b['n_anchors']}/{b['n_anchor_total']} anchors, slot {sl / 1000:.0f} kb"
-                     f"{', ' + ', '.join(b['flags']) if b['flags'] else ''})", fontsize=7.5, loc="left")
-    axes[-1, 0].set_xlabel("annotated genes from the gene (top) or from its slot (bottom), in the source's direction",
-                           fontsize=7.5)
-    handles = [Rectangle((0, 0), 1, 1, color=gene_c), Rectangle((0, 0), 1, 1, color=found_c),
-               Rectangle((0, 0), 1, 1, color=lost_c), Rectangle((0, 0), 1, 1, facecolor=frag_c, edgecolor="black"),
-               Rectangle((0, 0), 1, 1, facecolor="white", edgecolor="black", hatch="////")]
-    fig.legend(handles, ["the gene (top); gene in its slot (bottom)", "anchor found in the block",
-                         "anchor not in the block", "fragment in the slot", "empty slot (N: assembly gap)"],
-               loc="lower center", ncol=3, fontsize=7, frameon=False)
-    fig.tight_layout(rect=(0, 0.45 / h_in, 1, 1 - (0.3 if note else 0.02) / h_in))
+    rank = {sp: i for i, sp in enumerate(order)}
+    uo = {u: i for i, u in enumerate(unit_order)}
+    rows = sorted({c["species"] for c in cases}, key=lambda x: rank.get(x, 999))
+    cols = sorted({c["unit"] for c in cases}, key=lambda x: uo.get(x, 999))
+    by = {(c["species"], c["unit"]): c for c in cases}
+    label_w, right = 2.45, 0.15
+    W = max(7.2, label_w + right + 0.16 * len(cols))      # wider with many genes: cells of at least 0.16 in
+    cell = min(0.24, (W - label_w - right) / max(len(cols), 1))
+    fs_cell = max(4.5, min(6.5, cell * 72 * 0.5))
+    note_h = 0.42 if note else 0.12
+    head_h, collab_h, leg_h = 0.32, 0.78, 0.62
+    grid_h = cell * len(rows)
+    sp_list = []
+    for c in detail:
+        if c["species"] not in sp_list:
+            sp_list.append(c["species"])
+    row_h, sphead_h, dhead_h = 1.02, 0.30, 0.34
+    det_h = (dhead_h + len(sp_list) * sphead_h + len(detail) * row_h + 0.45) if detail else 0.0
+    H = note_h + head_h + collab_h + grid_h + leg_h + det_h + 0.1
+    fig = plt.figure(figsize=(W, H))
+
+    def fx_(x_in):
+        return x_in / W
+
+    def fy_(y_from_top_in):
+        return 1 - y_from_top_in / H
+
     if note:
-        fig.suptitle(note, fontsize=9, fontweight="bold", y=1 - 0.05 / h_in, va="top")
+        fig.text(0.5, fy_(0.08), note, ha="center", va="top", fontsize=9, fontweight="bold")
+    y = note_h
+    fig.text(fx_(0.1), fy_(y + 0.04), "A  Every case: the gene's place in each genome the panel calls it absent or "
+             "a remnant", ha="left", va="top", fontsize=8.5, fontweight="bold")
+    y += head_h + collab_h
+    ax = fig.add_axes([fx_(label_w), fy_(y + grid_h), fx_(cell * len(cols)), grid_h / H])
+    ax.set_xlim(0, len(cols))
+    ax.set_ylim(len(rows), 0)
+    ax.axis("off")
+    for j, u in enumerate(cols):
+        ax.text(j + 0.5, -0.25, u, rotation=90, ha="center", va="bottom", fontsize=6.5)
+    prev = None
+    for i, sp in enumerate(rows):
+        r = roles.get(sp, {})
+        grp = GROUP.get((r.get("transition") or "").split(" ")[0], 0)
+        if prev is not None and grp != prev:
+            ax.plot([-label_w / cell + 0.1, len(cols)], [i, i], color="#888888", lw=0.6, clip_on=False)
+        prev = grp
+        ax.text(-0.25, i + 0.5, role_tag(r), ha="right", va="center", fontsize=6.5, color="#555555")
+        ax.text(-0.25 - 0.78 / cell, i + 0.5, sp.replace("_T2T", " T2T").replace("_", " "), ha="right",
+                va="center", fontsize=7, style="italic")
+        for j, u in enumerate(cols):
+            c = by.get((sp, u))
+            if not c:
+                continue
+            face, edge, hatch, tcol = _case_style(c["verdict"])
+            mism = (c.get("pub_verdict") or "").startswith("MISMATCH")
+            if hatch:
+                ax.add_patch(Rectangle((j + 0.08, i + 0.08), 0.84, 0.84, facecolor=face, edgecolor="#8a8a8a",
+                                       lw=0, hatch=hatch))
+            ax.add_patch(Rectangle((j + 0.08, i + 0.08), 0.84, 0.84, facecolor="none" if hatch else face,
+                                   edgecolor="black" if mism else edge, lw=1.6 if mism else 0.5))
+            ax.text(j + 0.5, i + 0.55, "A" if c["call"] == "absent" else "R", ha="center", va="center",
+                    fontsize=fs_cell, color=tcol, fontweight="bold" if mism else "normal",
+                    bbox=dict(boxstyle="square,pad=0.08", fc="white", ec="none") if hatch else None)
+            if c.get("published"):
+                ax.add_patch(Polygon([(j + 0.58, i + 0.08), (j + 0.92, i + 0.08), (j + 0.92, i + 0.42)],
+                                     closed=True, color="black", lw=0))
+    y += grid_h + 0.12
+    lax = fig.add_axes([fx_(0.1), fy_(y + leg_h - 0.12), fx_(W - 0.2), (leg_h - 0.12) / H])
+    lax.axis("off")
+    lax.set_xlim(0, W - 0.2)
+    lax.set_ylim(0, leg_h - 0.12)
+    items = [("gene in its slot (the panel missed it)", "gene in its slot"),
+             ("slot empty (lost between neighbours)", "slot empty"),
+             ("no syntenic block", "no syntenic block"),
+             ("fragment in its slot", "fragment in its slot"),
+             ("gap or sequence end (cannot tell)", "gap or sequence end"),
+             ("not tested (no relative has it)", "not tested")]
+    for k, (txt, v) in enumerate(items):
+        cx, cy = 0.05 + (k % 3) * 2.33, (leg_h - 0.12) - 0.12 - (k // 3) * 0.17
+        face, edge, hatch, _ = _case_style(v)
+        if hatch:
+            lax.add_patch(Rectangle((cx, cy - 0.055), 0.13, 0.11, facecolor=face, edgecolor="#8a8a8a", lw=0,
+                                    hatch=hatch))
+        lax.add_patch(Rectangle((cx, cy - 0.055), 0.13, 0.11, facecolor="none" if hatch else face, edgecolor=edge,
+                                lw=0.5))
+        lax.text(cx + 0.2, cy, txt, ha="left", va="center", fontsize=6.5)
+    lax.text(0.05, 0.02, "letter: the panel's call (A absent, R remnant);  \u25e5 corner: a published call;  "
+             "thick border: a published call the panel does not reproduce", ha="left", va="bottom", fontsize=6.5)
+    y += leg_h
+    if detail:
+        fig.text(fx_(0.1), fy_(y + 0.04), "B  Micro-synteny by genome: published calls missed, empty slots, genes "
+                 "found", ha="left", va="top", fontsize=8.5, fontweight="bold")
+        y += dhead_h
+        for sp in sp_list:
+            r = roles.get(sp, {})
+            desc = {"holo": "holocentric", "outgroup": "monocentric outgroup"}.get(
+                r.get("role", ""), "monocentric sister" if r.get("role", "").startswith("mono") else "")
+            t = r.get("transition", "").replace(" ", "/")
+            fig.text(fx_(0.1), fy_(y + 0.06), f"{sp.replace('_T2T', ' T2T').replace('_', ' ')}", ha="left",
+                     va="top", fontsize=8, style="italic", fontweight="bold")
+            fig.text(fx_(0.1 + 0.075 * len(sp)), fy_(y + 0.075), f"   {desc}{', ' + t if t and desc != 'monocentric outgroup' else ''}",
+                     ha="left", va="top", fontsize=7.5, color="#444444")
+            y += sphead_h
+            for c in [x for x in detail if x["species"] == sp]:
+                b = c["best"]
+                pub = f"   published: {c['published']} ({c['pub_verdict'].split(' (')[0]})" if c.get("published") else ""
+                fig.text(fx_(0.25), fy_(y + 0.02), f"{c['unit']}:  panel {c['call']}  \u2192  synteny: {c['verdict']}"
+                         f"{pub}", ha="left", va="top", fontsize=7.5,
+                         fontweight="bold" if (c.get("pub_verdict") or "").startswith("MISMATCH") else "normal")
+                fl = [f for f in (b.get("flags") or [])]
+                fig.text(fx_(0.25), fy_(y + 0.17),
+                         f"{b['n_anchors']} of {b['n_anchor_total']} anchors of {short(b['source'])} in one block; "
+                         f"slot {b['contig']}:{b['lo'] / 1e6:.2f}-{b['hi'] / 1e6:.2f} Mb "
+                         f"({(b['hi'] - b['lo'] + 1) / 1000:.0f} kb){'; ' + ', '.join(fl) if fl else ''}",
+                         ha="left", va="top", fontsize=6.5, color="#555555")
+                ax2 = fig.add_axes([fx_(1.65), fy_(y + row_h - 0.06), fx_(W - 1.65 - 0.15), (row_h - 0.36) / H])
+                _draw_tracks(ax2, b, 6.5)
+                y += row_h
+        lg = fig.add_axes([fx_(0.1), fy_(y + 0.4), fx_(W - 0.2), 0.3 / H])
+        lg.axis("off")
+        lg.set_xlim(0, W - 0.2)
+        lg.set_ylim(0, 0.3)
+        keys = [(GENE_C, None, "the gene (top); gene in its slot (bottom)"), (FOUND_C, None, "anchor in the block"),
+                (LOST_C, None, "anchor not in the block"), (FRAG_C, None, "fragment in the slot"),
+                ("white", "////", "empty slot"), (GAP_C, None, "slot with a gap (N) or a sequence end")]
+        for k, (col, hatch, txt) in enumerate(keys):
+            cx, cy = 0.05 + (k % 3) * 2.35, 0.22 - (k // 3) * 0.14
+            lg.add_patch(Rectangle((cx, cy - 0.045), 0.13, 0.09, facecolor=col, edgecolor="black" if col in
+                                   ("white", GAP_C, FRAG_C) else col, lw=0.5, hatch=hatch))
+            lg.text(cx + 0.2, cy, txt, ha="left", va="center", fontsize=6.5)
+        fig.text(fx_(0.1), fy_(y + 0.43), "boxes: annotated genes in order, not to scale; lines join each anchor to "
+                 "its match", ha="left", va="top", fontsize=6.5, color="#555555")
     fig.savefig(path, dpi=200)
     plt.close(fig)
 

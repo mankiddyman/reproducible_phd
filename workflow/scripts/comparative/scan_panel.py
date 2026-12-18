@@ -97,7 +97,8 @@ The gate cannot see genes that an assembly lacks: its families are annotated in 
 Positive controls: each expected call (absent, remnant, truncated, chimeric N-terminus, present, copies>=2; "*core" =
 every core gene not listed for that species) against the call. absent and remnant are one level of loss: the paper's
 "absent" against our fragment, or the reverse, is a match at loss level. present = intact, truncated or chimeric.
-The panel passes when nothing is a MISMATCH or untested.
+"not tested" = the paper did not test that gene: no expectation, and "*core" leaves it out (Neumann 2023 tested 29
+genes, Survivin not among them). The panel passes when nothing is a MISMATCH or untested.
 
 miniprot runs as in step 4 (scan_genome_check.py, same settings plus --trans): three intron windows (200, 10, 2 kb),
 on _chr.fa (all haplotypes) and on the unplaced/debris file unless that file is a copy of _chr.fa.
@@ -1210,6 +1211,8 @@ def cmd_call(a, cfg):
                 listed[r["species"].strip()].add(r["unit"].strip())
         for r in rows:
             sp, u, e = r["species"].strip(), r["unit"].strip(), r["expected"].strip()
+            if e == "not tested":
+                continue                    # the paper did not test it: no expectation, and listed, so not in *core
             if u == "*core":
                 exp += [(sp, x, e, r.get("source", "")) for x, d in units.items()
                         if d["set"] == "core" and x not in listed[sp]]

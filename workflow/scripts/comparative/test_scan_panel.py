@@ -87,6 +87,7 @@ Cuscuta_epithymum,CENP-C,truncated,test,
 Cuscuta_epithymum,KNL1,truncated,test,
 Cuscuta_epithymum,MAD1,truncated,test,
 Cuscuta_epithymum,CENH3,copies>=2,test,
+Cuscuta_epithymum,NDC80,not tested,test,not in the paper: no expectation and left out of *core
 Cuscuta_epithymum,*core,present,test,
 Cuscuta_campestris,*core,present,test,
 Chamaelirium_luteum,KNL2,remnant,test,
@@ -501,6 +502,9 @@ def main():
     bad = [(r["species"], r["unit"], r["expected"], r["call"], r["verdict"]) for r in cc
            if not r["verdict"].startswith("match")]
     check(not bad and "PANEL PASSES" in out, f"the positive controls pass ({len(cc)} expectations; not matched: {bad})")
+    ce = {r["unit"] for r in cc if r["species"] == "Cuscuta_epithymum"}
+    check("NDC80" not in ce and "SPC25" in ce,
+          f"a gene the paper did not test is neither expected nor checked, and *core leaves it out (C. epithymum: {sorted(ce)})")
     tp = {(r["transition"], r["unit"]): r["class"] for r in rd("transitions_panel.tsv")}
     check(tp[("T8", "MAD2")] == "holo, all species" and tp[("T2", "KNL2")] == "sister" and
           tp[("T2", "Borealin")] == "both" and tp[("T3", "KNL2")] == "not tested",

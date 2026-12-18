@@ -9,7 +9,9 @@ Cuscuta_epithymum,KNL1,truncated,Neumann 2023,mono Cuscuta lack the variable reg
 Cuscuta_epithymum,ZWINT1,truncated,Neumann 2023,
 Cuscuta_epithymum,MAD1,truncated,Neumann 2023,C-terminal truncation
 Cuscuta_epithymum,CENH3,copies>=2,Neumann 2023,duplicated in the holo lineage
+Cuscuta_epithymum,Survivin-like,not tested,Neumann 2023,not among the 29 genes of their Dataset S1
 Cuscuta_epithymum,*core,present,Neumann 2023,every other core gene
+Cuscuta_campestris,Survivin-like,not tested,Neumann 2023,not among the 29 genes of their Dataset S1
 Cuscuta_campestris,*core,present,Neumann 2023,all present and mostly intact in mono Cuscuta (CENP-C and KNL1 may read as truncated)
 Chamaelirium_luteum,KNL2,remnant,Kuo 2025 Nat Commun 10.1038/s41467-025-67524-8,a 3' fragment (2 of 7 exons) at the orthologous locus
 Chamaelirium_luteum,NSL1,chimeric N-terminus,Kuo 2025,N-terminal 104 aa from BORCS6 (59% of the protein)
