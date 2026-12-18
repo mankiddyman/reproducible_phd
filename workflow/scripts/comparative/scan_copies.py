@@ -38,6 +38,10 @@ sister event); the smallest possible p is 1/2^n. No sister event, where step 3 a
 noisier than presence, and with one sister event allowed a swap of a single transition keeps nearly every planted
 family (4 holo events and 1 sister event), so the real labelling could not stand out (synthetic data: p 0.02-0.05 for
 15 planted families on 5 of 7 branches; with none allowed, p = 1/128). --max-sister-events changes it.
+--one-species-per-side measures each side on its first species only, so that no side is a two-species mean: a
+check of the tilt below (on 100 synthetic data sets without planted events, decreases then gave median p 0.33, but
+p <= 0.05 in 7 and p = 1/128 in 1: single genomes are noisier). --leave-out drops transitions (e.g. T3,T4: the pair
+that shares Juncus as sister and Oryza as outgroup), with 2^(n-k) labellings.
 Read p only at 1/2^n. The real labelling is not a typical one: it alone puts every two-species clade (T3, T4, T7) on
 the holo side, and a clade's mean changes less often than one genome's count, so its holo rates are the lowest; with
 families that differ in how often their copy number moves at all, that tilts the real labelling upwards. On 100
@@ -237,11 +241,16 @@ def main():
                     help="sister events a family may have (default 0)")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--note", default="")
+    ap.add_argument("--one-species-per-side", action="store_true",
+                    help="measure the holo and the sister side on their first species only (a check of the tilt that "
+                         "two-species clades give the real labelling)")
+    ap.add_argument("--out-name", default="copies", help="output folder under <out> (default copies)")
+    ap.add_argument("--leave-out", default="", help="transitions to leave out, comma-separated (e.g. T3,T4)")
     a = ap.parse_args()
     cfg = load_cfg(a.config)
     out = cfg["out"]
     run = os.path.join(out, "main")
-    cdir = os.path.join(out, "copies")
+    cdir = os.path.join(out, a.out_name)
     pdir = os.path.join(out, "panel")
     os.makedirs(cdir, exist_ok=True)
     lines = []
@@ -269,13 +278,18 @@ def main():
     thr = a.min_log2
     say(f"plan step 8, genome-wide copy number (scan_copies.py): {F} families, {len(species)} genomes, "
         f"{len(tr)} transitions; a gain = at least {2 ** thr:g}x the copies of both the sister and the outgroup, "
-        f"a decrease = at most 1/{2 ** thr:g} of both")
+        f"a decrease = at most 1/{2 ** thr:g} of both"
+        + ("; ONE SPECIES PER SIDE (each side measured on its first species only)" if a.one_species_per_side else ""))
     odd = [f"{sp} {int(b)}" for sp, b in zip(species, base) if b != 1]
     say(f"usual copies per gene (median over the {int(every.sum())} families with genes in every genome): "
         + ((", ".join(odd) + (" (all others 1)" if (base == 1).any() else "")) if odd else "1 in every genome"))
     T, HG, SG, HD, SD, INF, Hs, Ss, rows_t = [], [], [], [], [], [], [], [], []
+    left_out = {x.strip() for x in a.leave_out.split(",") if x.strip()}
     for _, r in tr.iterrows():
         t = r["transition"]
+        if t in left_out:
+            say(f"  {t}: left out (--leave-out)")
+            continue
         H = [x for x in str(r["holo"]).split(",") if x in col]
         S_all = [x for x in str(r["sister"]).split(",") if x in col]
         S = [x for x in S_all if cen.get(x) == "monocentric"]
@@ -288,6 +302,10 @@ def main():
         if not H or not S or not O_:
             say(f"  {t}: skipped (holo {H}, monocentric sister {S}, monocentric outgroup {O_})")
             continue
+        Hs.append(set(H))
+        Ss.append(set(S_all))
+        if a.one_species_per_side:
+            H, S = H[:1], S[:1]
         hi, si, oi = [col[x] for x in H], [col[x] for x in S], [col[x] for x in O_]
         inf = (N[:, hi + si + oi] > 0).all(axis=1)
         with warnings.catch_warnings():         # families absent from a whole side are not informative anyway
@@ -297,8 +315,6 @@ def main():
         T.append(t)
         for lst, v in ((HG, hg), (SG, sg), (HD, hd), (SD, sd), (INF, inf)):
             lst.append(v)
-        Hs.append(set(H))
-        Ss.append(set(S_all))
         rows_t.append((t, H, S, O_, h, s, o, inf, hg, sg, hd, sd))
         ni = max(int(inf.sum()), 1)
         say(f"  {t}: holo {','.join(H)} | sister {','.join(S)} | outgroup {','.join(O_)}: {int(inf.sum())} "

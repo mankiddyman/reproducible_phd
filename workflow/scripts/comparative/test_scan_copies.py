@@ -21,7 +21,8 @@ test reaches p = 1/128; decreases: the same for the 15 decrease families; neithe
 other direction; either direction: p = 1/128; the Juncus families are sister decreases at T3 and T4, no holo event,
 although their holo side has twice the copies of Juncus; the panel's SYN4 family (a planted gain family) is listed
 with its 5 gains; per panel gene: SYN4 decreases at T2, T6 and T7, SYN3 gains at T3, CENH3 skipped where Juncus is
-needed; the top gain family is named by its planted Arabidopsis protein (DIAMOND); the figure is drawn. A second data
+needed; the top gain family is named by its planted Arabidopsis protein (DIAMOND); the figure is drawn;
+--one-species-per-side, --leave-out and --out-name do what they say. A second data
 set without the planted families: no direction reaches p = 1/128.
 usage: python3 test_scan_copies.py [--diamond PATH] [--seed N] [--keep DIR]
 Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about a minute.
@@ -240,6 +241,16 @@ def main():
           f"the top gain family is named by its planted Arabidopsis protein ({first['family']}: "
           f"{first['arabidopsis_nearest']}, want {want})")
     check(os.path.exists(os.path.join(cdir, "copies.png")) and "figure not drawn" not in out, "figure drawn")
+    v = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml", "--one-species-per-side",
+                        "--leave-out", "T5", "--out-name", "copies_check"], cwd=os.path.join(root, "planted"),
+                       capture_output=True, text=True)
+    vt = list(csv.DictReader(open(os.path.join(root, "planted", "results/comparative/gene_scan/analysis/copies_check/"
+                                               "copy_tiers.tsv")), delimiter="\t")) if v.returncode == 0 else []
+    check(v.returncode == 0 and re.search(r"T3: holo Luzula_sylvatica \| sister Juncus_effusus", v.stdout) is not None
+          and "T5: left out" in v.stdout and bool(vt) and vt[0]["n_labellings"] == "64"
+          and os.path.exists(os.path.join(cdir, "copy_tiers.tsv")),
+          "--one-species-per-side measures T3 on one Luzula, --leave-out T5 leaves 64 labellings, --out-name writes "
+          f"apart from the main run ({v.returncode}; {v.stderr[-200:]})")
     rng0 = random.Random(a.seed + 1000)
     build(os.path.join(root, "null"), rng0, False)
     q = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml"],

@@ -18,22 +18,30 @@ and OrthoFinder's families (Orthogroups.tsv and Orthogroups_UnassignedGenes.tsv)
 2) Complexes (the panel's complex column). Per gene and transition, as step 2 for families: holo loss = lost in every
    holo species and present in some species of the sister clade; mono loss the reverse; a gene whose calls leave it
    open (unknown) is not informative there. Per complex and transition: a holo loss = some gene of it lost on the holo
-   branch. Statistic per complex: transitions with a holo loss (K) minus the number expected if each of its
-   informative genes were lost at its branch's genome-wide rate (step 2's family loss rate of that branch under the
-   labelling: E = sum over transitions of 1 - (1 - rate)^genes). The rate takes out branches that lose many genes of
-   every kind (Cuscuta, a parasite). Against the 2^n label swaps, as step 3 (128 for 7, so p >= 1/128); per complex,
-   and for all complexes together (sum over complexes). Nine complexes: read a single complex's p of 1/128 against
-   nine tries; the sum is the one test.
+   branch. Raw statistic per complex: transitions with a holo loss (K), against the 2^n label swaps as step 3 (128 for
+   7, so p >= 1/128). Rate-adjusted statistic: the chance of at least K such transitions if each informative gene were
+   lost at its branch's genome-wide rate (step 2's family loss rate of that branch under the labelling; per transition
+   1 - (1 - rate)^genes; Poisson-binomial), the real labelling's chance against each swap's (a smaller chance ranks
+   higher). The rate takes out branches that lose many genes of every kind (Cuscuta, a parasite). (Until 2026-12-18
+   the rate-adjusted statistic was K minus its expectation; where K was 0 in every labelling it ranked labellings by
+   their expected losses alone, and the real labelling, whose two-species holo clades lose fewest, came out ahead:
+   CCAN, with no loss anywhere, read p = 0.062. A chance of 1 ties every labelling instead.) Per complex, and for all
+   complexes together (all complex x transition cells in one Poisson-binomial). Nine complexes: read a single
+   complex's p of 1/128 against nine tries; the sum is the one test.
 3) GO terms (FANTASIA, by species; a protein's transcript id goes to its gene through the gene= field of the final
    proteome's headers). A family carries a term when at least 30% of its members with any term have it (FANTASIA
    transfers terms from nearest neighbours in embedding space; one member's term is weak evidence). Terms with 5-500
    informative families. Per term and transition: some family of it lost on the holo branch (step 2's events); per
    term, p_term = the chance of at least that many such transitions, each at 1 - (1 - rate)^families (Poisson-
    binomial). Genome-wide test: terms with p_term <= alpha, the real labelling against the swaps, as step 3's
-   families. Per term, also its own swap test (p_swaps: share of labellings whose holo-loss transitions minus the
-   expected reach the real one's); terms are listed by it, then by p_term, so that terms of fast-turnover families,
-   lost on every kind of branch, do not head the list (about one term in 2^n reaches 1/2^n by chance). Terms are not
-   propagated up the GO graph unless --obo is given (a go-basic.obo file).
+   families. Per term, also its own swap tests: raw (p_raw: share of labellings with at least as many holo-loss
+   transitions) and rate-adjusted (p_rate_adjusted: share whose p_term is as small). Terms are listed by p_raw, then
+   by p_term, so that terms of fast-turnover families, lost on every kind of branch, do not head the list (about one
+   term in 2^n reaches 1/2^n by chance). The rate-adjusted swap test leans towards the real labelling where its holo
+   branches lose fewer genes than its mono branches and families differ in turnover: a small rate makes the same
+   excess look rarer (synthetic data, holo 1% and mono 4%: 8-15 of 310 terms at 1/128 against 2.4 by chance; the raw
+   test stayed near chance), and the complexes' rate-adjusted p leans the same way. Read rate-adjusted p only beside
+   the raw one. Terms are not propagated up the GO graph unless --obo is given (a go-basic.obo file).
 Outputs in <out>/sets/: final_calls.tsv, complex_transitions.tsv, complex_tests.tsv, go_terms.tsv, go_tests.tsv,
 go_coverage.tsv (per genome: genes of OrthoFinder's input with a term), summary_sets.txt.
 usage: python3 scan_sets.py --config config/gene_scan_analysis.yaml [--obo go-basic.obo] [--min-share 0.3]
@@ -223,14 +231,19 @@ def complex_scores(cx_units, uev, T, rates_by_lab, L):
             holo[ci, j] = any(e == "holo_loss" for e in es)
             mono[ci, j] = any(e == "mono_loss" for e in es)
             m[ci, j] = sum(e in ("holo_loss", "mono_loss", "kept") for e in es)
-    K, EX = np.zeros((L, len(names))), np.zeros((L, len(names)))
+    K, EX, PS = np.zeros((L, len(names))), np.zeros((L, len(names))), np.ones((L, len(names)))
+    PA = np.ones(L)
     for lab in range(L):
         swap = np.array([(lab >> i) & 1 for i in range(n)], dtype=bool)
         hs = (holo & ~swap) | (mono & swap)
         r = rates_by_lab[lab]
+        P = np.where(m > 0, 1 - (1 - r[None, :]) ** m, 0.0)
         K[lab] = hs.sum(1)
-        EX[lab] = (1 - (1 - r[None, :]) ** m).sum(1)
-    return names, holo, mono, m, K, EX
+        EX[lab] = P.sum(1)
+        tail = poisson_binomial_tail(P)
+        PS[lab] = tail[np.arange(len(names)), K[lab].astype(int)]
+        PA[lab] = poisson_binomial_tail(P.reshape(1, -1))[0, int(K[lab].sum())]
+    return names, holo, mono, m, K, EX, PS, PA
 
 
 def read_fasta_headers(path):
@@ -395,7 +408,7 @@ def main():
             cx_units.setdefault(r["complex"], [])
             if r["unit"] not in cx_units[r["complex"]]:
                 cx_units[r["complex"]].append(r["unit"])
-    names, holo, mono, m, K, EX = complex_scores(cx_units, uev, T, rates, L)
+    names, holo, mono, m, K, EX, PS, PA = complex_scores(cx_units, uev, T, rates, L)
     crow = []
     for ci, c in enumerate(names):
         for j, t in enumerate(T):
@@ -405,24 +418,23 @@ def main():
                          ",".join(u for u in cx_units[c] if uev[(u, t)] == "open")])
     pd.DataFrame(crow, columns=["complex", "transition", "informative_genes", "holo_loss", "mono_loss", "stem_loss",
                                 "open"]).to_csv(os.path.join(sdir, "complex_transitions.tsv"), sep="\t", index=False)
-    stat = K - EX
     trow = []
     for ci, c in enumerate(names):
-        v = stat[:, ci]
+        v = PS[:, ci]
         trow.append([c, len(cx_units[c]), int(K[0, ci]), round(float(EX[0, ci]), 2),
                      ",".join(T[j] for j in np.where(holo[ci])[0]), ",".join(T[j] for j in np.where(mono[ci])[0]),
-                     float((K[:, ci] >= K[0, ci] - 1e-12).mean()), float((v >= v[0] - 1e-12).mean())])
-    tot, tot_raw = stat.sum(1), K.sum(1)
+                     float((K[:, ci] >= K[0, ci] - 1e-12).mean()), float((v <= v[0] + 1e-12).mean())])
+    tot_raw = K.sum(1)
     trow.append(["all complexes", sum(len(v) for v in cx_units.values()), int(tot_raw[0]),
                  round(float(EX[0].sum()), 2), "", "", float((tot_raw >= tot_raw[0] - 1e-12).mean()),
-                 float((tot >= tot[0] - 1e-12).mean())])
+                 float((PA <= PA[0] + 1e-12).mean())])
     tdf = pd.DataFrame(trow, columns=["complex", "genes", "transitions_with_holo_loss", "expected_from_rates",
                                       "holo_loss_in", "mono_loss_in", "p_raw", "p_rate_adjusted"])
     tdf.to_csv(os.path.join(sdir, "complex_tests.tsv"), sep="\t", index=False)
     say()
     say(f"2) complexes: transitions with a holo-branch loss of some gene of the complex, against the {L - 1} swaps "
-        "(raw, and minus the number expected from each branch's genome-wide loss rate); per transition the genes "
-        "lost on the holo branch, on the mono branch, and on the stem (both)")
+        "(raw; and rate-adjusted: the chance of that many at each branch's genome-wide loss rate, smaller ranks "
+        "higher); per transition the genes lost on the holo branch, on the mono branch, and on the stem (both)")
     by_cx = collections.defaultdict(list)
     for c, t, mi, hl, ml, sl, op in crow:
         by_cx[c].append((t, hl, ml, sl, op))
@@ -474,7 +486,7 @@ def main():
             starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
             mt = np.add.reduceat(INF[idx].astype(np.int32), starts, axis=0)
             G = np.zeros((L, len(alphas)), dtype=int)
-            SC = np.zeros((L, len(terms)))
+            PT, KR = np.ones((L, len(terms))), np.zeros((L, len(terms)))
             p_real = k_real = e_real = obs_real = None
             for lab in range(L):
                 swap = np.array([(lab >> i) & 1 for i in range(n)], dtype=bool)
@@ -486,17 +498,18 @@ def main():
                 pt = np.where(k > 0, tail[np.arange(len(terms)), k], 1.0)
                 for j, al in enumerate(alphas):
                     G[lab, j] = int((pt <= al).sum())
-                SC[lab] = k - P.sum(1)
+                PT[lab], KR[lab] = pt, k
                 if lab == 0:
                     p_real, k_real, e_real, obs_real = pt, k, P.sum(1), obs
             gt = pd.DataFrame(dict(go_id=terms, category=[gcats.get(x, obo[2].get(x, "")) for x in terms],
                                    name=[gnames.get(x, obo[1].get(x, "")) for x in terms],
                                    families=sizes, informative=[int(any_inf[term_fams[x]].sum()) for x in terms],
                                    transitions_with_holo_loss=k_real, expected=np.round(e_real, 2),
-                                   p_swaps=(SC >= SC[0][None, :] - 1e-12).mean(0), p_term=p_real,
+                                   p_raw=(KR >= KR[0][None, :] - 1e-12).mean(0),
+                                   p_rate_adjusted=(PT <= PT[0][None, :] + 1e-12).mean(0), p_term=p_real,
                                    holo_loss_in=[",".join(T[j] for j in np.where(obs_real[i])[0])
                                                  for i in range(len(terms))]))
-            gt = gt.sort_values(["p_swaps", "p_term", "transitions_with_holo_loss"], ascending=[True, True, False])
+            gt = gt.sort_values(["p_raw", "p_term", "transitions_with_holo_loss"], ascending=[True, True, False])
             gt.to_csv(os.path.join(sdir, "go_terms.tsv"), sep="\t", index=False, float_format="%.3g")
             grow = [[f"terms with p_term <= {al:g}", int(G[0, j]), float(np.median(G[1:, j])), int(G[1:, j].max()),
                      float((G[:, j] >= G[0, j]).mean())] for j, al in enumerate(alphas)]
@@ -506,13 +519,13 @@ def main():
                 "rates make likely), the real labelling against the swaps:")
             for r in grow:
                 say(f"     {r[0]:<24} observed {r[1]:>4}  swaps median {r[2]:>6.1f}, max {r[3]:>4}  {fmt_p(r[4], L)}")
-            say(f"   the 12 terms first by their own swap test (p_swaps: share of labellings whose holo-loss "
-                f"transitions, minus the expected, reach the real one's; {int((gt.p_swaps <= 1 / L + 1e-12).sum())} "
-                f"of {len(terms)} terms at 1/{L}, about {len(terms) / L:.1f} by chance), then by p_term:")
+            say(f"   the 12 terms first by their own raw swap test (p_raw: share of labellings with as many holo-loss "
+                f"transitions; {int((gt.p_raw <= 1 / L + 1e-12).sum())} of {len(terms)} terms at 1/{L}, about "
+                f"{len(terms) / L:.1f} by chance), then by p_term:")
             for _, r in gt.head(12).iterrows():
                 say(f"     {r['go_id']} {str(r['name'])[:44]:<44} {r['category'][:1] if r['category'] else ' '} "
                     f"families {r['families']:>4}  holo-loss transitions {r['transitions_with_holo_loss']} "
-                    f"({r['holo_loss_in']}), expected {r['expected']:.2f}, {fmt_p(r['p_swaps'], L)}, "
+                    f"({r['holo_loss_in']}), expected {r['expected']:.2f}, raw {fmt_p(r['p_raw'], L)}, "
                     f"p_term {r['p_term']:.1e}")
     with open(os.path.join(sdir, "summary_sets.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")

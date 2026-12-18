@@ -20,7 +20,8 @@ Planted
   evidence     panel absent + synteny gene in its slot -> present; panel absent + gap or sequence end -> unknown;
                panel remnant + slot empty -> lost; panel absent + a published protein found whole -> present (one from
                published_check.tsv, one from kuo_vs_ours/curated.tsv, Chionographis KNL2 from knl2.tsv)
-Checks: the final calls follow the evidence; the planted complex has holo losses at all 7 transitions, p = 1/128 raw
+Checks: the final calls follow the evidence; with holo branches losing fewer genes than mono branches (a null data
+set: holo 1%, mono 4%), a complex with no loss stays at p = 1 and terms at raw p = 1/128 stay near chance; the planted complex has holo losses at all 7 transitions, p = 1/128 raw
 and rate-adjusted, 'both' and 'control' p > 0.1; GO coverage reports the genome without results and resolves the
 genome without a proteome; the 10 planted terms lead go_terms.tsv (9 of the top 10 at least) and the genome-wide GO test reaches p = 2/128
 at least (the labelling that swaps only T8 can tie the real one: a loss on Cuscuta's branch, which loses genes of
@@ -51,7 +52,7 @@ TRANS = [("T2", "Chionographis_japonica", "Chamaelirium_luteum"),
 NO_FANTASIA, NO_PROTEOME = "Fragaria_vesca_T2T", "Ipomoea_cairica"
 
 
-def build(root, rng, planted):
+def build(root, rng, planted, holo_rate=0.02, mono_rate=0.02):
     os.makedirs(os.path.join(root, "config"), exist_ok=True)
     for fn in ("gene_scan.csv", "gene_scan_species_tree.txt"):
         shutil.copy(os.path.join(REPO, "config", fn), os.path.join(root, "config", fn))
@@ -75,8 +76,8 @@ def build(root, rng, planted):
                 ev[f][t] = "not_under_p"
                 continue
             x = rng.random()
-            rh = (0.08 if t == "T8" else 0.02) * w
-            ev[f][t] = "holo_loss" if x < rh else "mono_loss" if x < rh + 0.02 * w else "kept"
+            rh = (4 * holo_rate if t == "T8" else holo_rate) * w
+            ev[f][t] = "holo_loss" if x < rh else "mono_loss" if x < rh + mono_rate * w else "kept"
     terms = {}                                   # term -> families
     planted_terms = []
     if planted:
@@ -268,9 +269,20 @@ def main():
           f"the genome-wide GO test reaches p = 2/128 at least ({[(r['test'], r['observed'], r['p_swaps']) for r in gtest]}"
           f"; the labelling that swaps T8 alone can tie the real one: a loss on Cuscuta's branch, which loses genes "
           f"of every kind, adds little)")
-    build(os.path.join(root, "null"), random.Random(a.seed + 1000), False)
+    build(os.path.join(root, "null"), random.Random(a.seed + 1000), False, holo_rate=0.01, mono_rate=0.04)
     q = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml"],
                        cwd=os.path.join(root, "null"), capture_output=True, text=True)
+    c0 = {r["complex"]: r for r in csv.DictReader(open(os.path.join(
+        root, "null", "results/comparative/gene_scan/analysis/sets/complex_tests.tsv")), delimiter="\t")} \
+        if q.returncode == 0 else {}
+    check(bool(c0) and float(c0["control"]["p_rate_adjusted"]) == 1.0 and float(c0["control"]["p_raw"]) == 1.0,
+          f"where holo branches lose fewer genes than mono branches, a complex with no loss anywhere stays at p = 1 "
+          f"({c0.get('control', {}).get('p_raw')}, {c0.get('control', {}).get('p_rate_adjusted')})")
+    g0t = list(csv.DictReader(open(os.path.join(root, "null", "results/comparative/gene_scan/analysis/sets/"
+                                                "go_terms.tsv")), delimiter="\t")) if q.returncode == 0 else []
+    n1 = sum(1 for r in g0t if float(r["p_raw"]) <= 1 / 128 + 1e-9)
+    check(bool(g0t) and n1 <= max(6, 3 * len(g0t) / 128),
+          f"there, terms at raw p = 1/128 stay near chance ({n1} of {len(g0t)}, about {len(g0t) / 128:.1f} by chance)")
     g0 = list(csv.DictReader(open(os.path.join(root, "null", "results/comparative/gene_scan/analysis/sets/"
                                                "go_tests.tsv")), delimiter="\t")) if q.returncode == 0 else []
     check(bool(g0) and all(float(r["p_swaps"]) > 1 / 128 + 1e-9 for r in g0),
