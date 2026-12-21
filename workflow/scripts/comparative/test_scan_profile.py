@@ -11,23 +11,29 @@ family shares only that block (30% from alpha's) and has one intron. Members dif
 Planted
   Ctl_A .. Ctl_E   controls: annotated alpha members (Ctl_A, Ctl_B, Ctl_C, Ctl_D, Ctl_E; Ctl_E's is a round-2 member
                    whose best hit is Ctl_A's) and beta members (Ctl_A, Ctl_B, Ctl_C); protein ids are transcript ids
-                   (.t1), the GFF3 gene ids are not
+                   (.t1), the GFF3 gene ids are not; Ctl_D's proteome holds "-", "." and a digit, which hmmsearch
+                   refuses
   Dro_X            a divergent alpha copy (50% from the ancestor), not annotated, on the minus strand
-  Dro_Y            nothing; its debris file (extra file) holds no ORF of 20 aa
+  Dro_Y            nothing; its chromosome holds "-----", which esl-translate refuses; its debris file (extra
+                   file) holds no ORF of 20 aa
   Dro_Z            nothing on its chromosomes; a fungal SANTA gene on a debris contig (its extra file)
-  synteny_knl2     cases.tsv: Dro_X "gene in its slot", Dro_Y and Dro_Z "slot empty"
+  synteny_knl2     slots.tsv from Ctl_A (the plan's Nepenthes): Dro_X empty, Dro_Y empty, Dro_Z empty but over a
+                   gap; from Ctl_B: Dro_Y over a gap. cases.tsv, every source together: Dro_X "gene in its slot", Dro_Y
+                   and Dro_Z "gap or sequence end"
 Checks
   1. build: alpha and beta models in all.hmm, from every member of their class plus Arabidopsis; the round-2 member
      classed through the member it hit; minus_Ctl_A leaves Ctl_A's proteins out
-  2. read: every control recovered, with the full profile and without its own copy
+  2. read: every control recovered, with the full profile and without its own copy; Ctl_D's proteome and Dro_Y's
+     chromosome searched as cleaned copies
   3. Dro_X: a new locus over the planted gene, on the minus strand, i-Evalue <= 1e-3
   4. miniprot, with the panel's settings and the members as queries, finds less than half of the Dro_X gene: the
      profile sees what the panel's search cannot
   5. Dro_Y: searched, both files, and no locus; Dro_Z: a new locus on the debris file at the fungal gene
   6. tree: the Dro_X candidate inside the plant KNL2 clade, confirmed, its best model alpha; the Dro_Z candidate
      outside it, beside the fungal outgroups
-  7. verdicts: Dro_X present, Dro_Y absent, Dro_Z absent with its candidate outside; with a control that was never
-     searched, Dro_Y and Dro_Z "not settled"; Ctl_E, left out of the controls, present by its annotated member
+  7. verdicts with --synteny-source Ctl_A: Dro_X present, Dro_Y absent (Ctl_A's slot empty, though another source's
+     has a gap), Dro_Z not settled (its Ctl_A slot over a gap); from cases.tsv, with a control that was never
+     searched: Dro_Y and Dro_Z "not settled"; Ctl_E, left out of the controls, present by its annotated member
 usage: python3 test_scan_profile.py --phylo-bin DIR [--seed N] [--keep DIR]
 Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about 2 min.
 """
@@ -155,7 +161,12 @@ def build(root, rng):
                     f"chr1\tsim\tmRNA\t{pos + 1}\t{pos + len(g)}\t.\t+\t.\tID={name}.t1;Parent={name}"]
             prot.append((f"{name}.t1", d))
             pos += len(g)
-        parts.append(dna(rng, 2000))
+        tail = dna(rng, 2000)
+        if sp == "Dro_Y":                              # characters esl-translate refuses, length unchanged
+            tail = tail[:1000] + "-----" + tail[1005:]
+        parts.append(tail)
+        if sp == "Ctl_D":                              # characters hmmsearch refuses, in a decoy protein
+            prot[0] = (prot[0][0], prot[0][1][:50] + "-7." + prot[0][1][50:])
         chr_fa = os.path.join("results", sp, "assembly_final", f"{sp}_chr.fa")
         write_fa(os.path.join(root, chr_fa), [("chr1", "".join(parts))])
         extra = ""
@@ -182,7 +193,15 @@ def build(root, rng):
     write_tsv(os.path.join(P, "genomes.tsv"), ["species", "chr_fa", "extra_fa", "n_queries", "chr_bytes",
                                                "extra_bytes", "of_regex"], grows)
     write_tsv(os.path.join(root, OUT, "synteny_knl2", "cases.tsv"), ["species", "unit", "verdict"],
-              [["Dro_X", "KNL2", "gene in its slot"], ["Dro_Y", "KNL2", "slot empty"], ["Dro_Z", "KNL2", "slot empty"]])
+              [["Dro_X", "KNL2", "gene in its slot"], ["Dro_Y", "KNL2", "gap or sequence end"],
+               ["Dro_Z", "KNL2", "gap or sequence end"]])
+    write_tsv(os.path.join(root, OUT, "synteny_knl2", "slots.tsv"),
+              ["slot", "species", "unit", "source", "source_locus", "contig", "start", "end", "flags", "verdict",
+               "anchors"],
+              [[1, "Dro_X", "KNL2", "Ctl_A", "chr1:0.01 Mb", "chr1", 9000, 30000, "", "empty", 12],
+               [2, "Dro_Y", "KNL2", "Ctl_A", "chr1:0.01 Mb", "chr1", 9000, 30000, "", "empty", 12],
+               [3, "Dro_Y", "KNL2", "Ctl_B", "chr1:0.01 Mb", "chr1", 5000, 40000, "gap", "empty", 5],
+               [4, "Dro_Z", "KNL2", "Ctl_A", "chr1:0.01 Mb", "chr1", 9000, 30000, "gap", "empty", 12]])
     return planted, members
 
 
@@ -238,10 +257,14 @@ def main():
         log.append(out)
         if rc != 0:
             check(False, f"search {sp} (exit {rc})")
+    searched = "\n".join(log)
     rc, out = sp_run("read", "--controls", ",".join(CTL))
     log.append(out)
     check(rc == 0 and out.count("control: recovered with the full profile: yes; without its own copy (minus_") == 5
-          and "NO" not in out, "read: every control recovered, with the full profile and without its own copy")
+          and "NO" not in out and "Dro_Y: esl-translate refused" in searched and "Ctl_D: hmmsearch refused" in searched
+          and "ctl_d_g5.t1" in out.split("Ctl_D (control")[1].split("\n  Ctl_E")[0],
+          "read: every control recovered, with the full profile and without its own copy; Dro_Y's chromosome and "
+          "Ctl_D's proteome searched as cleaned copies")
     loci = list(csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "loci.tsv")), delimiter="\t")) \
         if rc == 0 else []
     pv = planted[("Dro_X", "alpha_divergent")]
@@ -285,7 +308,7 @@ def main():
           f"({[(r['file'], r['sequence'], r['start']) for r in lz]})")
     rc, out = sp_run("tree", "--controls", ",".join(CTL), "--phylo-bin", a.phylo_bin, "--outgroups",
                      os.path.join(root, "outgroups.faa"), "--synteny-dir", os.path.join(OUT, "synteny_knl2"),
-                     "--threads", "2")
+                     "--synteny-source", "Ctl_A", "--threads", "2")
     log.append(out)
     pl = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "placements.tsv")),
                                                    delimiter="\t")} if rc == 0 else {}
@@ -297,19 +320,22 @@ def main():
           and "fungus" in pl.get("Dro_Z", {}).get("sister_group", ""),
           f"tree: Dro_X inside the plant clade (alpha), confirmed; Dro_Z outside, beside the fungi "
           f"({ {k: (v['inside_plant_clade'], v['classes'], v['confirmed'], v['sister_group'][:40]) for k, v in pl.items()} })")
-    vd = {r["species"]: r["verdict"] for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2",
-                                                                               "verdict.tsv")), delimiter="\t")} \
-        if rc == 0 else {}
+    vrow = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "verdict.tsv")),
+                                                    delimiter="\t")} if rc == 0 else {}
+    vd = {k: v["verdict"] for k, v in vrow.items()}
     rc2, out2 = sp_run("tree", "--controls", ",".join(CTL[:4] + ["Ctl_Q"]), "--phylo-bin", a.phylo_bin, "--outgroups",
                        os.path.join(root, "outgroups.faa"), "--synteny-dir", os.path.join(OUT, "synteny_knl2"),
                        "--threads", "2")
     log.append(out2)
-    vd2 = {r["species"]: r["verdict"] for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2",
-                                                                                "verdict.tsv")), delimiter="\t")}
-    check(vd == {"Dro_X": "present", "Dro_Y": "absent", "Dro_Z": "absent"}
+    vrow2 = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "verdict.tsv")),
+                                                     delimiter="\t")}
+    vd2 = {k: v["verdict"] for k, v in vrow2.items()}
+    check(vd == {"Dro_X": "present", "Dro_Y": "absent", "Dro_Z": "not settled"}
+          and "gap" in vrow.get("Dro_Z", {}).get("synteny", "")
           and vd2 == {"Ctl_E": "present", "Dro_X": "present", "Dro_Y": "not settled", "Dro_Z": "not settled"}
-          and "Ctl_Q not searched" in out2,
-          f"verdicts {vd}; with an unsearched control, Ctl_E no control: {vd2}")
+          and "Ctl_Q not searched" in out2 and vrow2["Dro_Y"]["synteny"] == "gap or sequence end",
+          f"verdicts from Ctl_A's slots {vd} (Dro_Z: {vrow.get('Dro_Z', {}).get('synteny')}); from cases.tsv, with an "
+          f"unsearched control, Ctl_E no control: {vd2}")
     print(("ALL PASS" if not fails else f"{len(fails)} FAILED") + f" (seed {a.seed}; files in {root})")
     if fails:
         print("\n".join(log)[-6000:])

@@ -30,8 +30,12 @@ Terms
 Verdict per searched genome that is no control (fixed before results; the plan's decision of 2026-12-21)
   present       a confirmed candidate
   absent        every control recovered, no confirmed candidate, and the gene's slot found empty by the synteny run
-                from Nepenthes (scan_synteny.py --out-dir synteny_knl2: verdict "slot empty")
+                from Nepenthes (scan_synteny.py --out-dir synteny_knl2; with --synteny-source, only the slots found
+                from that genome count, as the plan says: every one empty and free of gaps and sequence ends)
   not settled   anything else, with the reason
+A sequence file that esl-translate or hmmsearch refuses (a character outside its alphabet, such as "-" or a digit)
+is searched as a copy in which such characters are read as N (DNA) or X (protein), and "-" and "." are dropped
+from proteins; the search output says so.
 
 subcommands, from the repository root:
   build   --config C --unit KNL2 --phylo-bin B [--leave-out SP,SP] [--threads N]
@@ -41,7 +45,8 @@ subcommands, from the repository root:
              <SP>.done
   read    --config C --unit KNL2 --controls SP,SP
           -> <out>/profile/<unit>/hits.tsv, loci.tsv, candidates.tsv, candidates.faa, summary.txt
-  tree    --config C --unit KNL2 --controls SP,SP --phylo-bin B --outgroups FASTA [--synteny-dir D] [--threads N]
+  tree    --config C --unit KNL2 --controls SP,SP --phylo-bin B --outgroups FASTA [--synteny-dir D]
+          [--synteny-source SP] [--threads N]
           -> <out>/profile/<unit>/tree/ (alignment, IQ-TREE files), placements.tsv, verdict.tsv; appends to
              summary.txt
 Standard library and PyYAML; MAFFT, trimAl, IQ-TREE 3 and HMMER 3.4 (hmmbuild, hmmsearch, esl-translate) from the
@@ -80,12 +85,37 @@ def odir_of(cfg, unit):
     return os.path.join(cfg["out"], "profile", clean(unit))
 
 
-def run(cmd, log, stdout=None):
+def run(cmd, log, stdout=None, check=True):
     log.write("$ " + " ".join(cmd) + "\n")
     log.flush()
     p = subprocess.run(cmd, stdout=stdout or subprocess.DEVNULL, stderr=log)
-    if p.returncode != 0:
+    if p.returncode != 0 and check:
         sys.exit(f"failed (exit {p.returncode}): {' '.join(cmd[:3])} ... (see {log.name})")
+    return p.returncode
+
+
+DNA_OK = b"ACGTURYMKSWHBVDNXacgturymkswhbvdnx"
+
+
+def sanitize(src, dst, kind):
+    """copy of a FASTA whose sequence lines hold only what HMMER reads: DNA -> other characters become N; protein ->
+    "-", "." and blanks dropped, characters other than letters and "*" become X. Returns the characters changed."""
+    if kind == "dna":
+        allowed, fill, drop = DNA_OK, ord("N"), b""
+    else:
+        allowed, fill, drop = bytes(range(65, 91)) + bytes(range(97, 123)) + b"*", ord("X"), b"-. \t\r"
+    table = bytes(c if c in allowed else fill for c in range(256))
+    n = 0
+    with open(src, "rb") as fh, open(dst, "wb") as fo:
+        for line in fh:
+            if line.startswith(b">"):
+                fo.write(line)
+                continue
+            body = line.rstrip(b"\r\n")
+            kept = body.translate(None, drop) if drop else body
+            n += len(body) - len(kept) + len(kept.translate(None, allowed))
+            fo.write(kept.translate(table) + b"\n")
+    return n
 
 
 def write_fasta(path, items):
@@ -227,7 +257,15 @@ def cmd_search(a, cfg, pdir, odir, say):
     for tag, fa in files:
         orfs = os.path.join(work, f"{tag}.orfs.faa")
         with open(orfs, "w") as fo:
-            run([os.path.join(B, "esl-translate"), "-W", "-l", str(MIN_ORF), fa], log, stdout=fo)
+            rc = run([os.path.join(B, "esl-translate"), "-W", "-l", str(MIN_ORF), fa], log, stdout=fo, check=False)
+        if rc != 0:                                    # a character esl-translate refuses: translate a cleaned copy
+            clean_fa = os.path.join(work, f"{tag}.clean.fa")
+            n_bad = sanitize(fa, clean_fa, "dna")
+            say(f"{sp}: esl-translate refused {os.path.basename(fa)} (exit {rc}); a copy with {n_bad} characters "
+                "outside the DNA alphabet read as N is translated instead")
+            with open(orfs, "w") as fo:
+                run([os.path.join(B, "esl-translate"), "-W", "-l", str(MIN_ORF), clean_fa], log, stdout=fo)
+            os.remove(clean_fa)
         if os.path.getsize(orfs) == 0:                 # hmmsearch refuses an empty file
             for p in profs:
                 open(os.path.join(hits, f"{sp}.{p}.{tag}.domtbl"), "w").close()
@@ -253,10 +291,18 @@ def cmd_search(a, cfg, pdir, odir, say):
         say(f"{sp}: {tag} searched ({os.path.basename(fa)}), {len(keep)} ORFs at i-Evalue <= {EVAL_SAVE:g} kept")
     prot = PROTEINS.format(sp=sp)
     if os.path.exists(prot):
+        src = prot
         for p in profs:
-            run([os.path.join(B, "hmmsearch"), "--cpu", str(a.threads), "--noali", "-Z", str(Z), "--domZ", str(Z),
-                 "-E", str(EVAL_KEEP), "--domE", str(EVAL_KEEP), "--domtblout",
-                 os.path.join(hits, f"{sp}.{p}.proteome.domtbl"), os.path.join(prof_dir, f"{p}.hmm"), prot], log)
+            cmd = [os.path.join(B, "hmmsearch"), "--cpu", str(a.threads), "--noali", "-Z", str(Z), "--domZ", str(Z),
+                   "-E", str(EVAL_KEEP), "--domE", str(EVAL_KEEP), "--domtblout",
+                   os.path.join(hits, f"{sp}.{p}.proteome.domtbl"), os.path.join(prof_dir, f"{p}.hmm")]
+            rc = run(cmd + [src], log, check=(src != prot))
+            if rc != 0:                                # a character hmmsearch refuses: search a cleaned copy
+                src = os.path.join(work, "proteome.clean.faa")
+                n_bad = sanitize(prot, src, "protein")
+                say(f"{sp}: hmmsearch refused {os.path.basename(prot)} (exit {rc}); a copy with {n_bad} characters "
+                    "dropped or read as X is searched instead")
+                run(cmd + [src], log)
     if not a.keep_orfs:
         shutil.rmtree(work, ignore_errors=True)
     with open(os.path.join(hits, f"{sp}.done"), "w") as fh:
@@ -538,7 +584,30 @@ def cmd_tree(a, cfg, pdir, odir, say):
         lines.append("scan_profile.py tree: no candidate in any genome, so no tree")
     # verdicts
     syn = {}
-    if a.synteny_dir and os.path.exists(os.path.join(a.synteny_dir, "cases.tsv")):
+    if a.synteny_dir and a.synteny_source:
+        slots = collections.defaultdict(list)          # only the slots found from that genome (the plan's rule)
+        if os.path.exists(os.path.join(a.synteny_dir, "slots.tsv")):
+            for r in read_tsv(os.path.join(a.synteny_dir, "slots.tsv")):
+                if r["unit"] == a.unit and r["source"] == a.synteny_source:
+                    slots[r["species"]].append(r)
+        lines.append(f"synteny: the slots found from {a.synteny_source} alone ({a.synteny_dir}/slots.tsv)")
+        for sp, sl in sorted(slots.items()):
+            for r in sl:
+                lines.append(f"  {sp}: {r['source_locus']} -> {r['contig']}:{int(r['start']) / 1e6:.3f}-"
+                             f"{int(r['end']) / 1e6:.3f} Mb, {r['anchors']} anchors, {r['flags'] or 'no flag'}: "
+                             f"{r['verdict']}")
+            done = [r for r in sl if r["verdict"] in ("gene there", "fragment there", "empty")]
+            if not done:
+                syn[sp] = "no syntenic block"
+            elif any(r["verdict"] == "gene there" for r in done):
+                syn[sp] = "gene in its slot"
+            elif any(r["verdict"] == "fragment there" for r in done):
+                syn[sp] = "fragment in its slot"
+            elif any("gap" in r["flags"] or "sequence end" in r["flags"] for r in done):
+                syn[sp] = "gap or sequence end"
+            else:
+                syn[sp] = "slot empty"
+    elif a.synteny_dir and os.path.exists(os.path.join(a.synteny_dir, "cases.tsv")):
         for r in read_tsv(os.path.join(a.synteny_dir, "cases.tsv")):
             if r["unit"] == a.unit:
                 syn[r["species"]] = r["verdict"]
@@ -564,7 +633,7 @@ def cmd_tree(a, cfg, pdir, odir, say):
         unconf = [v for v in placed.values() if not v["confirmed"] and v["row"]["species"] == sp]
         own = sorted({g for r in loci if r["species"] == sp and r["profile"] == "all" and r["members"]
                       for g in r["members"].split(",") if g})
-        sv = syn.get(sp, "no synteny run")
+        sv = syn.get(sp, "no synteny run" if not a.synteny_source else f"no slot from {a.synteny_source}")
         if conf or own:
             parts = []
             if own:
@@ -608,6 +677,8 @@ def main():
     ap.add_argument("--controls", default="", help="read, tree: genomes known to have the gene")
     ap.add_argument("--outgroups", default="", help="tree: FASTA of non-plant SANTA proteins")
     ap.add_argument("--synteny-dir", default="", help="tree: scan_synteny.py --out-dir folder (cases.tsv)")
+    ap.add_argument("--synteny-source", default="",
+                    help="tree: count only the slots found from this genome (slots.tsv), e.g. Nepenthes_gracilis")
     ap.add_argument("--phylo-bin", default="")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--keep-orfs", action="store_true")
