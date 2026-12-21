@@ -10,25 +10,33 @@ BUB3, SGO in SGO; the set's first gene where there is none), the clade that scan
   branches  a dot where UFBoot >= 95, an open dot where 80-94
   shaded    each gene's clade, with its size and support
 The summary gives, per tree and gene: the clade, the largest clade of that gene's proteins only (does the gene form a
-clade of its own, or do other families sit among its members?), and every protein of a tested genome with its place
-and its sister group.
+clade of its own, or do other families sit among its members?), and every protein of a tested genome with its place,
+its sister group and its root-to-tip length (rank among the proteins of the clade it sits in).
+  --positions   each tip also carries its sequence and position, from results/<sp>/annotation/final/<sp>.final.gff3
+                (Drosera gene names carry no chromosome)
+  --report SP[,SP]   the same lines for the proteins of these genomes, tested or not (e.g. the Droseraceae in the SYN4
+                tree: which copy of D. binata each copy sits next to)
 
 usage, from the repository root:
-  plot_panel_trees.py --config config/gene_scan_analysis.yaml [--sets panel_BUB3,panel_SGO]
+  plot_panel_trees.py --config config/gene_scan_analysis.yaml [--sets panel_BUB3,panel_SGO] [--positions]
+                      [--report Drosera_binata,...] [--out-png PATH]
 inputs:  <out>/gene_trees/panel_families.txt, panel_<SET>/panel_<SET>.treefile and labels.tsv,
-         <out>/sets/final_calls.tsv (optional), the roles table named in the config
-outputs: <out>/gene_trees/panel_trees.png, panel_trees.txt
+         <out>/sets/final_calls.tsv (optional), the roles table named in the config, the GFF3s for --positions
+outputs: <out>/gene_trees/panel_trees.png and panel_trees.txt (or --out-png and the same name with .txt)
 Standard library, PyYAML and matplotlib.
 """
 import argparse
 import collections
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scan_gene_trees import Node, family_clade, fmt_support, parse_newick, support  # noqa: E402
 from scan_panel_trees import holo_losses, load_cfg, read_roles  # noqa: E402
 from scan_rbh import read_tsv  # noqa: E402
+
+GFF3 = "results/{sp}/annotation/final/{sp}.final.gff3"   # as scan_genome_check.py
 
 HOLO, MONO, ATH = "#6a3d9a", "#1f4e79", "#000000"
 BANDS = ["#dbe7f3", "#ece3f3", "#e8e8e8"]
@@ -115,7 +123,7 @@ def ladderize(root):
         n.children.sort(key=lambda c: (len(c.leaves), min(c.leaves)))
 
 
-def positions(root):
+def positions_of(root):
     """-> ({node: (x, y)}, leaves top to bottom); x is the distance from the root, y the tip row"""
     pos, leaves = {}, []
     stack = [(root, 0.0, False)]
@@ -160,6 +168,48 @@ def runs(ys):
     return [tuple(r) for r in out]
 
 
+def gene_positions(lab, say):
+    """{tree label: (sequence, start)} from each genome's GFF3 (gene and mRNA features; a name with a transcript
+    suffix also matches its gene, and a gene its first transcript)"""
+    want = collections.defaultdict(dict)
+    for x, r in lab.items():
+        if r["species"] != "Arabidopsis_thaliana":
+            want[r["species"]][x] = r["gene"]
+    out = {}
+    for sp, m in sorted(want.items()):
+        path = GFF3.format(sp=sp)
+        if not os.path.exists(path):
+            say(f"  positions: {path} missing; {len(m)} tips of {sp} without one")
+            continue
+        loc = {}
+        with open(path) as fh:
+            for line in fh:
+                if line.startswith("#"):
+                    continue
+                f = line.split("\t", 8)
+                if len(f) < 9 or f[2] not in ("gene", "mRNA", "transcript"):
+                    continue
+                mm = re.search(r"(?:^|;)ID=([^;\n]+)", f[8])
+                if mm and mm.group(1) not in loc:
+                    loc[mm.group(1)] = (f[0], int(f[3]))
+        n0 = 0
+        for x, g in m.items():
+            base = re.sub(r"(\.t\d+|-T\d+|\.\d+)$", "", g)
+            for key in (g, base, g + ".t1", base + ".t1", g + "-T1"):
+                if key in loc:
+                    out[x] = loc[key]
+                    break
+            else:
+                n0 += 1
+        if n0:
+            say(f"  positions: {n0} of {len(m)} tips of {sp} not found in {path}")
+    return out
+
+
+def where(x, pos):
+    return f" {pos[x][0]}:{pos[x][1] / 1e6:.2f}Mb" if x in pos else ""
+
+
 def short(sp):
     w = sp.split("_")
     return f"{w[0][:3]}. {w[1]}" if len(w) > 1 else sp
@@ -182,7 +232,7 @@ def nice_scale(d):
     return best
 
 
-def analyse(name, d, final, roles, say):
+def analyse(name, d, final, roles, say, positions=False, report=()):
     """one tree -> dict for the figure, or None; says the summary"""
     tf = os.path.join(d, name + ".treefile")
     lf = os.path.join(d, "labels.tsv")
@@ -213,6 +263,9 @@ def analyse(name, d, final, roles, say):
     ladderize(root)
     order = preorder(root)
     ntip = len(root.leaves)
+    pos = gene_positions(lab, say) if positions else {}
+    xy, _ = positions_of(root)
+    rtt = {n.name: xy[n][0] for n in order if not n.children}
     say("")
     say(f"{name}: {ntip} proteins from {len({lab[x]['species'] for x in root.leaves})} genomes (incl. Arabidopsis); "
         f"{how}")
@@ -231,6 +284,30 @@ def analyse(name, d, final, roles, say):
         say(f"    largest clade of {u} proteins only: {pure} of {len(U)}"
             + ("" if pure == len(U) else f" (other proteins sit among {u}'s)"))
         clades.append((u, side, sup))
+
+        def place(x):
+            """one protein: inside or outside this gene's clade, sister group, root-to-tip and its rank"""
+            leaf = next(n for n in order if n.name == x)
+            p = leaf.parent
+            sis = frozenset().union(*(c.leaves for c in p.children if c is not leaf))
+            sc = collections.Counter(f"{lab[y]['unit'] or lab[y]['family']} {short(lab[y]['species'])}"
+                                     f"{where(y, pos) if len(sis) <= 3 else ''}" for y in sis)
+            grp = side if x in side else frozenset(root.leaves) - side
+            vals = sorted((rtt[y] for y in grp), reverse=True)
+            rank = vals.index(rtt[x]) + 1
+            med = vals[len(vals) // 2]
+            return (f"      {lab[x]['species']} {lab[x]['gene']}{where(x, pos)} ({lab[x]['unit'] or 'not a member'}, "
+                    f"family {lab[x]['family']}): {'inside' if x in side else 'outside'}; sister group "
+                    + ", ".join(f"{k} x{v}" for k, v in sc.most_common(6)) + (" ..." if len(sc) > 6 else "")
+                    + f" (support {fmt_support(support(branch_label(p, root)) if p is not root else (None, None))})"
+                    + f"; root-to-tip {rtt[x]:.2f}, rank {rank} of {len(vals)} {'in' if x in side else 'outside'} "
+                    f"{u}'s clade (median {med:.2f})")
+        rep_sp = [s for s in report if any(lab[x]["species"] == s for x in root.leaves)]
+        if rep_sp and u == sorted(genes)[-1]:
+            say(f"    reported genomes ({', '.join(rep_sp)}), placed against {u}'s clade:")
+            for x in sorted((x for x in root.leaves if lab[x]["species"] in rep_sp),
+                            key=lambda y: (lab[y]["species"], y)):
+                say(place(x))
         for t, holo in losses.get(u, []):
             hs = set(holo)
             hi_sp |= hs
@@ -243,25 +320,17 @@ def analyse(name, d, final, roles, say):
             lines.append(f"{u}: {names}, {len(inside)} of {len(hp)} proteins inside its clade"
                          + (f" ({', '.join(fams)})" if inside else ""))
             for x in hp:
-                leaf = next(n for n in order if n.name == x)
-                p = leaf.parent
-                sis = frozenset().union(*(c.leaves for c in p.children if c is not leaf))
-                sc = collections.Counter(f"{lab[y]['unit'] or lab[y]['family']} {short(lab[y]['species'])}"
-                                         for y in sis)
-                say(f"      {lab[x]['species']} {lab[x]['gene']} ({lab[x]['unit'] or 'not a member'}, family "
-                    f"{lab[x]['family']}): {'inside' if x in side else 'outside'}; sister group "
-                    + ", ".join(f"{k} x{v}" for k, v in sc.most_common(6)) + (" ..." if len(sc) > 6 else "")
-                    + f" (support {fmt_support(support(branch_label(p, root)) if p is not root else (None, None))})")
+                say(place(x))
     if not tested:
         say("  no holo-branch loss of these genes in the final calls")
     return dict(name=name, root=root, order=order, lab=lab, clades=clades, hi=hi_sp, lines=lines, ntip=ntip,
-                anchor=anchor)
+                anchor=anchor, pos=pos)
 
 
 def draw(ax, t, holo_sp, nmax):
     import matplotlib.patches as mpatches
     root, lab = t["root"], t["lab"]
-    pos, leaves = positions(root)
+    pos, leaves = positions_of(root)
     D = max(pos[n][0] for n in leaves) or 1.0
     R = D / 0.40                        # the tree takes 40% of the width; tip labels, then the clade column
     col = R * 0.93
@@ -304,7 +373,7 @@ def draw(ax, t, holo_sp, nmax):
             ax.plot([x + pad], [y], marker="s", ms=3.4, mfc=colr if h else "white", mec=colr, mew=0.8, zorder=3,
                     ls="none")
             tag = r["unit"] if r["role"] == "member" else r["family"]
-            text = f"{sp_tex(sp)} {r['gene']}  {tag}"
+            text = f"{sp_tex(sp)} {r['gene']}  {tag}" + ("  " + where(n.name, t["pos"]).strip() if t["pos"] else "")
         kw = dict(bbox=dict(boxstyle="square,pad=0.12", fc=HILITE, ec="none")) if sp in t["hi"] else {}
         ax.text(x + 2.2 * pad, y, text, fontsize=7, va="center", ha="left", color=colr, zorder=4, **kw)
     L = nice_scale(D)
@@ -324,7 +393,10 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--sets", default="", help="comma-separated panel_<SET> names (default: panel_families.txt)")
     ap.add_argument("--out-png", default="")
+    ap.add_argument("--positions", action="store_true", help="tips carry sequence and position from the GFF3s")
+    ap.add_argument("--report", default="", help="comma-separated genomes whose proteins are placed in the summary")
     a = ap.parse_args()
+    report = [x.strip() for x in a.report.split(",") if x.strip()]
     cfg = load_cfg(a.config)
     gt = os.path.join(cfg["out"], "gene_trees")
     if a.sets:
@@ -341,7 +413,8 @@ def main():
         print(s, flush=True)
         lines.append(s)
     say(f"plot_panel_trees.py: {len(names)} trees" + ("" if final else f"; {fp} missing, so no loss is tested"))
-    trees = [t for t in (analyse(n, os.path.join(gt, n), final, roles, say) for n in names) if t]
+    trees = [t for t in (analyse(n, os.path.join(gt, n), final, roles, say, a.positions, report) for n in names)
+             if t]
     png = a.out_png or os.path.join(gt, "panel_trees.png")
     if trees:
         import matplotlib
@@ -371,7 +444,7 @@ def main():
         plt.close(fig)
         say("")
         say(f"written: {png} ({len(trees)} trees, {7.6 * len(trees):.1f} x {H:.1f} in)")
-    with open(os.path.join(gt, "panel_trees.txt"), "w") as fh:
+    with open(os.path.splitext(png)[0] + ".txt", "w") as fh:
         fh.write("\n".join(lines) + "\n")
 
 

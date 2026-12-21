@@ -28,7 +28,9 @@ OrthoFinder's input (other haplotypes, unplaced sequence) have no annotated anch
 
 A/B (--ab-blocks, optional; DR/out/DR02_propagated_blocks.csv of the phasing work): each locus's subgenome label from
 the A/B blocks propagated across Droseraceae, matched by genome, sequence and position. Columns are found by name
-(genome or species; chr, seqid or contig; start; end; label or subgenome). The file's header is printed; a genome or
+(genome or species; chr, seqid or contig; start; end; label or subgenome). A table with one row per gene and a single
+position (mid or pos in bp, or mb in Mb), as DR02_propagated_blocks.csv is, labels a locus by the genes within 300 kb
+(the 3 nearest where none is that close), with the counts per label. The file's header is printed; a genome or
 sequence the file does not name, or a locus outside every block, is reported as such.
 
 Background (copies.tsv of scan_copies.py): families with the unit's shape, a holo decrease at exactly the
@@ -43,6 +45,7 @@ Run from the repository root after scan_panel.py call (and scan_copies.py for th
 PyYAML.
 """
 import argparse
+import bisect
 import collections
 import csv
 import os
@@ -56,6 +59,12 @@ from scan_genome_check import load_cfg, read_tsv, seq_lengths, write_tsv  # noqa
 from scan_synteny import END_BP, FLANK, GAP_N, MAXC, Genome, fetch, find_blocks, slot_of  # noqa: E402
 
 COPY_STATUS = ("intact", "truncated")
+AB_WINDOW = 300000        # a gene-level A/B table (one row per gene): the genes within this distance label a locus
+
+
+class ABTable(dict):
+    """{genome value: {sequence: [(start, end, label)]}}; points=True for a table with one position per row"""
+    points = False
 
 
 def read_scan_roles(path):
@@ -104,19 +113,31 @@ def read_ab(path, say):
         cs = pick("start", "begin", "from", "start_bp", "bp_start", "pos_start")
         ce = pick("end", "stop", "to", "end_bp", "bp_end", "pos_end")
         cl = pick("label", "subgenome", "sg", "sub", "assignment", "block_label", "sg_label", "group")
-        if not all((cg, cc, cs, ce, cl)):
+        cp = pick("mid", "pos", "position", "midpoint", "bp")
+        cm = pick("mb", "pos_mb", "position_mb")
+        points = not (cs and ce) and bool(cp or cm)
+        if not (cg and cc and cl and ((cs and ce) or points)):
             return None, (f"columns not found by name (genome {cg}, sequence {cc}, start {cs}, end {ce}, "
-                          f"label {cl}); nothing looked up")
-        out = collections.defaultdict(lambda: collections.defaultdict(list))
+                          f"position {cp or cm}, label {cl}); nothing looked up")
+        out = ABTable()
         for r in rd:
             try:
-                s, e = int(float(r[cs])), int(float(r[ce]))
+                if points:
+                    s = int(float(r[cp])) if cp else int(round(float(r[cm]) * 1e6))
+                    e = s
+                else:
+                    s, e = int(float(r[cs])), int(float(r[ce]))
             except (TypeError, ValueError):
                 continue
-            out[r[cg].strip()][r[cc].strip()].append((min(s, e), max(s, e), r[cl].strip()))
+            out.setdefault(r[cg].strip(), {}).setdefault(r[cc].strip(), []).append((min(s, e), max(s, e),
+                                                                                     r[cl].strip()))
+    out.points = points
     for g in out:
         for c in out[g]:
             out[g][c].sort()
+    if points:
+        return out, (f"columns: genome {cg}, sequence {cc}, position {cp or cm} (one row per gene: the genes within "
+                     f"{AB_WINDOW // 1000} kb label a locus), label {cl}")
     return out, f"columns: genome {cg}, sequence {cc}, start {cs}, end {ce}, label {cl}"
 
 
@@ -142,6 +163,21 @@ def ab_label(ab, sp, contig, start, end):
         else:
             return "", f"sequence {contig} not in the A/B file for {g}"
     mid = (start + end) // 2
+    if getattr(ab, "points", False):
+        pts = seqs[c]
+        ps = [p for p, _, _ in pts]
+        near = pts[bisect.bisect_left(ps, mid - AB_WINDOW):bisect.bisect_right(ps, mid + AB_WINDOW)]
+        where = f"{len(near)} labelled genes within {AB_WINDOW // 1000} kb"
+        if not near:
+            near = sorted(pts, key=lambda t: abs(t[0] - mid))[:3]
+            if not near:
+                return "", f"{c}: no labelled gene"
+            where = (f"none within {AB_WINDOW // 1000} kb; the {len(near)} nearest, "
+                     f"{min(abs(p - mid) for p, _, _ in near) / 1e3:.0f} kb or more away")
+        cnt = collections.Counter(lab for _, _, lab in near)
+        top = cnt.most_common()
+        lab = top[0][0] if len(top) == 1 or top[0][1] > top[1][1] else "/".join(sorted(cnt))
+        return lab, f"{how}; {where}: " + ", ".join(f"{k} {v}" for k, v in sorted(cnt.items()))
     labs = sorted({lab for s, e, lab in seqs[c] if s <= mid <= e})
     if not labs:
         return "", f"{c}:{mid} in no block"

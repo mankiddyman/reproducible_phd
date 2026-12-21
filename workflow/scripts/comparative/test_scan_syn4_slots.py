@@ -20,7 +20,8 @@ Planted (genome: what the panel found -> expected)
   Nepenthes               slot 1 copy; families 250-350 each on a small contig of its own (an assembly in
                           pieces there)                                    -> slot 2 no block
 So the holocentric genomes keep different copies (regia slot 1; paradoxa and scorpioides slot 2).
-A/B: slot 1's chromosomes labelled A and slot 2's B for binata, regia and paradoxa; Dionaea not in the file.
+A/B: slot 1's chromosomes labelled A and slot 2's B for binata, regia and paradoxa; Dionaea not in the file. Again
+from a table with one row per gene (DR02_propagated_blocks.csv's layout), one gene in seven carrying the other label.
 Background: 5 families planted with a holo decrease at exactly T6 and T7 plus SYN4's own family, 2 more at T3, T6
 and T7, and 300 others with decreases elsewhere only -> 8 at all of T6 and T7, 6 at exactly those.
 usage: python3 test_scan_syn4_slots.py [--seed N] [--keep DIR]
@@ -278,6 +279,30 @@ def main():
     check("a holo decrease at all of them: 8" in summ and "at exactly those and no other: 6" in summ,
           "background: 8 families at all of T6 and T7, 6 at exactly those")
     check("SYN4's family OG_SYN4: holo decreases at T6, T7 (the shape)" in summ, "background: SYN4's own family marked")
+
+    # A/B from a table with one row per gene and a single position (DR02_propagated_blocks.csv's layout):
+    # chromosome 1 genes A and chromosome 2 genes B, one gene in seven carrying the other label
+    pt = os.path.join(root, "DR02_genes.csv")
+    with open(pt, "w") as fh:
+        fh.write("genome,gene,chr,mb,region,label,mid\n")
+        for sp, (c1, c2) in (("Drosera_binata", ("chr1_hap1", "chr2_hap1")),
+                             ("Drosera_regia", ("chr1_collapsed", "chr2_collapsed")),
+                             ("Drosera_paradoxa", ("chr1_hap1", "chr2_hap1"))):
+            for c, lab0 in ((c1, "A"), (c2, "B")):
+                for k in range(0, 40000000, 100000):
+                    lab1 = lab0 if (k // 100000) % 7 else ("B" if lab0 == "A" else "A")
+                    fh.write(f"{sp},both_agree_g{k}_{c}.t1,{c},{k / 1e6:.6f},{c}_dom,{lab1},{k}\n")
+    p2 = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml", "--ab-blocks", pt],
+                        cwd=root, capture_output=True, text=True)
+    L2 = list(csv.DictReader(open(os.path.join(O, "loci.tsv")), delimiter="\t")) if p2.returncode == 0 else []
+    lab2 = {(r["species"], r["contig"]): (r["ab_label"], r["ab_match"]) for r in L2}
+    b1 = lab2.get(("Drosera_binata", "chr1_hap1"), ("", ""))
+    ok2 = (b1[0] == "A" and lab2.get(("Drosera_binata", "chr2_hap1"), ("",))[0] == "B"
+           and lab2.get(("Drosera_regia", "chr1_collapsed"), ("",))[0] == "A"
+           and lab2.get(("Drosera_paradoxa", "chr2_hap1"), ("",))[0] == "B"
+           and "labelled genes within 300 kb" in b1[1] and "A " in b1[1])
+    check(ok2, "A/B from a table of genes (DR02's layout): the majority label of the genes within 300 kb, with counts"
+          + ("" if ok2 else f" (exit {p2.returncode}; binata chr1_hap1 {b1}; {p2.stderr[-300:]})"))
     print(f"synthetic repository in {root}" + ("" if a.keep else " (temporary)"))
     if not a.keep:
         shutil.rmtree(root, ignore_errors=True)

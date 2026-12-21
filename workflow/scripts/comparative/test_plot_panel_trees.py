@@ -17,6 +17,10 @@ Checks:
      summary says
   6. SGO: the largest SGO-only clade is the planted 11 of 28
   7. the figure is written, its height grows with the largest tree
+  8. --positions: the tested proteins carry their planted sequence and position from the GFF3s (one genome named by
+     its transcripts only)
+  9. --report: the proteins of a reported genome are placed, untested or not
+ 10. root-to-tip: the two Luzula proteins, planted on a long branch, rank 1 and 2 in SGO's clade
 usage: python3 test_plot_panel_trees.py [--keep DIR] [--seed S]
 """
 import argparse
@@ -123,7 +127,7 @@ def sgo(m):
     pairs = [f"({m.leaf(pool[(9 + k) % len(pool)], 'SGO', 'OG0002222')},"
              f"{m.leaf(m.rng.choice(pool), family='OGX')}){m.sup()}:0.05" for k in range(11)]
     lone = [m.leaf(pool[(3 + k) % len(pool)], "SGO", "OG0002222") for k in range(6)]
-    luz = f"({m.leaf(LUZ[0], family='OGX')},{m.leaf(LUZ[1], family='OGX')})100/100:0.3"
+    luz = f"({m.leaf(LUZ[0], family='OGX')},{m.leaf(LUZ[1], family='OGX')})100/100:2.5"   # a long branch
     first = f"({S1},{pairs[0]}){m.sup()}:0.05"      # S1's sister holds an OGX protein: S1 stays the largest pure clade
     mixed = pairs[1:] + lone + [luz]
     m.rng.shuffle(mixed)
@@ -162,7 +166,25 @@ def build(root_dir, seed):
               + "".join("\t".join(r) + "\n" for r in m.rows))
         trees[name] = (nwk, {r[0]: r for r in m.rows})
     write(os.path.join(gt, "panel_families.txt"), "panel_BUB3\npanel_SGO\n")
-    return A, gt, trees
+    # GFF3s: every gene at a planted place; Luzula_pallescens named by its transcripts only (gene IDs differ)
+    planted = {}
+    for name, (_, labs) in trees.items():
+        for lab, r in labs.items():
+            if r[1] == "Arabidopsis_thaliana":
+                continue
+            planted[(r[1], r[2])] = (f"chr{rng.randint(1, 9)}_hap1", rng.randint(1000, 60000000))
+    by_sp = {}
+    for (sp, g), (c, st) in planted.items():
+        by_sp.setdefault(sp, []).append((g, c, st))
+    for sp, lst in by_sp.items():
+        lines = ["##gff-version 3"]
+        for g, c, st in lst:
+            gid = f"{g}_gene" if sp == "Luzula_pallescens" else g
+            mid = g if sp == "Luzula_pallescens" else f"{g}.t1"
+            lines.append(f"{c}\tANNEVO\tgene\t{st}\t{st + 900}\t.\t+\t.\tID={gid}")
+            lines.append(f"{c}\tANNEVO\tmRNA\t{st}\t{st + 900}\t.\t+\t.\tID={mid};Parent={gid}")
+        write(os.path.join(root_dir, "results", sp, "annotation", "final", f"{sp}.final.gff3"), "\n".join(lines) + "\n")
+    return A, gt, trees, planted
 
 
 def png_size(path):
@@ -178,7 +200,7 @@ def main():
     a = ap.parse_args()
     tmp = a.keep or tempfile.mkdtemp(prefix="test_plot_panel_trees_")
     os.makedirs(tmp, exist_ok=True)
-    A, gt, trees = build(tmp, a.seed)
+    A, gt, trees, planted = build(tmp, a.seed)
 
     # 1-2: rerooting
     bad, n_tried = [], 0
@@ -205,7 +227,8 @@ def main():
     # run the script
     env = dict(os.environ, MPLBACKEND="Agg")
     p = subprocess.run([sys.executable, os.path.join(HERE, "plot_panel_trees.py"), "--config",
-                        os.path.join(tmp, "cfg.yaml")], capture_output=True, text=True, env=env)
+                        os.path.join(tmp, "cfg.yaml"), "--positions", "--report", "Drosera_binata"],
+                       capture_output=True, text=True, env=env, cwd=tmp)
     out = p.stdout + p.stderr
     check(p.returncode == 0, f"plot_panel_trees.py exits 0 (exit {p.returncode})"
           + ("" if p.returncode == 0 else "\n" + out[-2000:]))
@@ -268,6 +291,23 @@ def main():
         check(abs(h - exp_h) <= 2 and w > h * 0.9, f"figure written, {w} x {h} px (height {exp_h:.0f} expected)")
     else:
         check(False, "figure written")
+    # 8: positions
+    lzr = [(r[1], r[2]) for r in trees["panel_SGO"][1].values() if r[1] in LUZ and r[3] == "OGX"]
+    want = [f"{sp} {g} {planted[(sp, g)][0]}:{planted[(sp, g)][1] / 1e6:.2f}Mb" for sp, g in lzr]
+    check(len(want) == 2 and all(w in summ for w in want), "--positions: the tested Luzula proteins carry their planted "
+          "places, one genome named by its transcripts only" + ("" if all(w in summ for w in want) else f"; lacks {want}"))
+    # 9: report
+    nb = sum(1 for r in trees["panel_BUB3"][1].values() if r[1] == "Drosera_binata")
+    blines = [x for x in summ.split("panel_SGO")[0].splitlines() if x.strip().startswith("Drosera_binata ")]
+    check("reported genomes (Drosera_binata), placed against BUB3.3's clade" in summ and len(blines) == nb,
+          f"--report: the {nb} D. binata proteins of the BUB3 tree are placed ({len(blines)} lines)")
+    # 10: root-to-tip
+    llines = [x for x in summ.split("panel_SGO")[1].splitlines() if x.strip().startswith(("Luzula_sylvatica",
+                                                                                         "Luzula_pallescens"))
+              and "OGX" in x]
+    ranks = sorted(int(x.split(", rank ")[1].split(" ")[0]) for x in llines if ", rank " in x)
+    check(ranks == [1, 2] and all("in SGO's clade" in x for x in llines),
+          f"root-to-tip: the long-branched Luzula proteins rank {ranks} in SGO's clade (1 and 2 planted)")
     n_fail = results.count(False)
     print(f"{len(results) - n_fail} checks passed, {n_fail} failed; " + ("ALL PASS" if not n_fail else "FAILURES")
           + f" (seed {a.seed}; files in {tmp})")
