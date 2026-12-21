@@ -1,0 +1,3 @@
+species,sequence,start,end,source
+Chionographis_japonica,chr1,144164732,144171013,Kuo et al. 2025 KNL2_Chio_scaffold_281 models; placed on our assembly by miniprot in the check of 2026-12-18 (identity 0.997; that check names this haplotype chr1_h1)
+Chionographis_japonica,chr1_h2,143543648,143549932,Kuo et al. 2025 KNL2_Chio_scaffold_281 models; placed on our assembly by miniprot in the check of 2026-12-18 (identity 1.000)

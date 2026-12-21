@@ -17,7 +17,8 @@
 # RERUN=1: no synteny and no profiles (both kept); search only the genomes without a hits/<genome>.done file, then
 #   read and tree. SYNTENY=0: keep <out>/synteny_knl2 as it is (no pf_syn job); profiles, every search (old hits
 #   removed first), read and tree as usual.
-# Controls (CONTROLS, comma-separated): genomes known to have KNL2, most of them missed by the panel's genome search.
+# Controls (CONTROLS, comma-separated): genomes known to have KNL2, most of them missed by the panel's genome search;
+# one without an annotated member (Chionographis) is recovered by a locus on its known model (CTRL_MODELS, a CSV).
 #   bash scripts/launchers/run_scan_profile.sh        (prints the job ids; the jobs run on)
 #   RERUN=1 bash scripts/launchers/run_scan_profile.sh
 # Check:  squeue -u "$USER" -n pf_syn,pf_build,pf_search,pf_tree ; cat <out>/profile/KNL2/summary.txt
@@ -29,6 +30,7 @@ UNIT=${UNIT:-KNL2}
 CONTROLS=${CONTROLS:-Nepenthes_gracilis,Chionographis_japonica,Oryza_sativa,Luzula_sylvatica,Carex_sylvatica,Ipomoea_cairica,Cuscuta_campestris}
 CASES=${CASES:-Dionaea_muscipula Drosera_regia Drosera_capensis Drosera_binata Drosera_paradoxa Drosera_scorpioides}
 SOURCE=${SOURCE:-Nepenthes_gracilis}
+CTRL_MODELS=${CTRL_MODELS:-config/gene_scan_knl2_control_models.csv}   # known models of controls without members
 RERUN=${RERUN:-0}
 SYNTENY=${SYNTENY:-1}
 CFG=config/gene_scan_analysis.yaml
@@ -91,6 +93,6 @@ fi
 D3=""
 [ -n "$DEPS" ] && D3="-d afterany$DEPS"
 J3=$($SB -J pf_tree -c 2 --mem=8G -t 06:00:00 $D3 -o "$P/logs/%x_%j.out" \
-     --wrap "$PY $S/scan_profile.py read --config $CFG --unit $UNIT --controls $CONTROLS && $PY $S/scan_profile.py tree --config $CFG --unit $UNIT --controls $CONTROLS --outgroups $OG --synteny-dir $OUT/synteny_knl2 --synteny-source $SOURCE --phylo-bin $PHYLO/bin --threads 8") \
+     --wrap "$PY $S/scan_profile.py read --config $CFG --unit $UNIT --controls $CONTROLS && $PY $S/scan_profile.py tree --config $CFG --unit $UNIT --controls $CONTROLS --outgroups $OG --synteny-dir $OUT/synteny_knl2 --synteny-source $SOURCE --control-models $CTRL_MODELS --phylo-bin $PHYLO/bin --threads 8") \
   || exit 1
 echo "[$(date '+%F %T')] read and tree: job $J3${D3:+, after the jobs above}; then cat $P/summary.txt"

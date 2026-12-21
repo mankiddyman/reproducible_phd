@@ -21,8 +21,10 @@ Terms
   hit        a domain of an ORF or protein with independent E-value (i-Evalue) <= 1e-3, at a fixed database size
              (-Z and --domZ 2e7) so that the threshold means the same bit score in every genome
   locus      hits of one profile within 20 kb of each other on one sequence and strand
-  control    a genome with the gene: recovered when a locus of its minus profile overlaps an annotated member (a
-             genome without members, Chionographis: when a candidate there is confirmed by the tree)
+  control    a genome with the gene: recovered when a locus of its minus profile overlaps an annotated member; a
+             genome without members (Chionographis, whose copy our annotation missed): when a locus of the "all"
+             profile overlaps a known model of the gene (--control-models: Kuo et al.'s published KNL2, placed on our
+             assembly), else when a candidate there is confirmed by the tree
   candidate  a locus of the "all" profile that overlaps no annotated member of the gene; its ORF segments, in
              genomic order, are its sequence for the tree
   confirmed  a candidate inside the clade of the gene's plant proteins (members and Arabidopsis), in the ML tree and
@@ -51,14 +53,17 @@ subcommands, from the repository root:
   read    --config C --unit KNL2 --controls SP,SP
           -> <out>/profile/<unit>/hits.tsv, loci.tsv, candidates.tsv, candidates.faa, summary.txt
   tree    --config C --unit KNL2 --controls SP,SP --phylo-bin B --outgroups FASTA [--synteny-dir D]
-          [--synteny-source SP] [--threads N]
-          -> <out>/profile/<unit>/tree/ (alignment, IQ-TREE files), placements.tsv, verdict.tsv; appends to
-             summary.txt
+          [--synteny-source SP] [--control-models CSV] [--threads N]
+          -> <out>/profile/<unit>/tree/ (alignment, IQ-TREE files), placements.tsv; appends to summary.txt; then
+             verdict
+  verdict --config C --unit KNL2 --controls SP,SP [--control-models CSV] [--synteny-dir D] [--synteny-source SP]
+          -> <out>/profile/<unit>/verdict.tsv, verdict.txt (the gate and a verdict per genome; seconds, no tree)
 Standard library and PyYAML; MAFFT, trimAl, IQ-TREE 3 and HMMER 3.4 (hmmbuild, hmmsearch, esl-translate) from the
 phylo env.
 """
 import argparse
 import collections
+import csv
 import os
 import re
 import shutil
@@ -631,7 +636,35 @@ def cmd_tree(a, cfg, pdir, odir, say):
                     v["sister"]] for k, v in placed.items()])
     else:
         lines.append("scan_profile.py tree: no candidate in any genome, so no tree")
-    # verdicts
+        if os.path.exists(os.path.join(odir, "placements.tsv")):
+            os.remove(os.path.join(odir, "placements.tsv"))
+    with open(os.path.join(odir, "summary.txt"), "a") as fh:
+        fh.write("\n".join(lines) + "\n")
+    for x in lines:
+        say(x)
+    say(f"written: {odir}/placements.tsv, tree/" if cand else "no tree")
+    cmd_verdict(a, cfg, pdir, odir, say)
+
+
+def cmd_verdict(a, cfg, pdir, odir, say):
+    """controls' gate and a verdict per searched genome, from loci.tsv, placements.tsv and the synteny run"""
+    controls = [x for x in (a.controls or "").split(",") if x]
+    sps = searched(odir)
+    mem, _ = member_genes(pdir, a.unit)
+    loci = read_tsv(os.path.join(odir, "loci.tsv"))
+    placed = {}
+    current = {r["label"] for r in read_tsv(os.path.join(odir, "candidates.tsv"))} \
+        if os.path.exists(os.path.join(odir, "candidates.tsv")) else set()
+    if os.path.exists(os.path.join(odir, "placements.tsv")):
+        for r in read_tsv(os.path.join(odir, "placements.tsv")):
+            if r["label"] in current:                  # a tree of the present candidates only
+                placed[r["label"]] = dict(row=r, confirmed=r["confirmed"] == "True")
+    known = collections.defaultdict(list)      # gene models of a control that has no annotated member
+    if a.control_models:
+        with open(a.control_models) as fh:
+            for r in csv.DictReader(fh):
+                known[r["species"]].append(r)
+    lines = []
     syn = {}
     if a.synteny_dir and a.synteny_source:
         slots = collections.defaultdict(list)          # only the slots found from that genome (the plan's rule)
@@ -669,6 +702,15 @@ def cmd_tree(a, cfg, pdir, odir, say):
         if mem.get(sp):
             prof = f"minus_{sp}" if os.path.exists(os.path.join(odir, "profiles", f"minus_{sp}.hmm")) else "all"
             ok = any(r["species"] == sp and r["profile"] == prof and r["members"] for r in loci)
+        elif known.get(sp):                    # its gene's place is known from another annotation
+            on = [(r, m) for r in loci for m in known[sp] if r["species"] == sp and r["profile"] == "all"
+                  and r["sequence"] == m["sequence"] and int(r["start"]) <= int(m["end"])
+                  and int(r["end"]) >= int(m["start"])]
+            ok = bool(on)
+            for r, m in on:
+                lines.append(f"  control {sp}: a locus at {r['sequence']}:{int(r['start']) / 1e6:.3f} Mb (i-Evalue "
+                             f"{float(r['best_i_evalue']):.1e}) on the known model {m['sequence']}:{m['start']}-"
+                             f"{m['end']} ({m['source']})")
         else:
             ok = any(v["confirmed"] and v["row"]["species"] == sp for v in placed.values())
         if not ok:
@@ -708,16 +750,16 @@ def cmd_tree(a, cfg, pdir, odir, say):
         lines.append(f"  {sp}: {v.upper()} ({r})")
     write_tsv(os.path.join(odir, "verdict.tsv"),
               ["species", "unit", "verdict", "reason", "synteny", "confirmed_candidates", "other_candidates"], vrows)
-    with open(os.path.join(odir, "summary.txt"), "a") as fh:
+    with open(os.path.join(odir, "verdict.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
     for x in lines:
         say(x)
-    say(f"written: {odir}/verdict.tsv" + (", placements.tsv, tree/" if cand else ""))
+    say(f"written: {odir}/verdict.tsv, verdict.txt")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=("build", "search", "read", "tree"))
+    ap.add_argument("cmd", choices=("build", "search", "read", "tree", "verdict"))
     ap.add_argument("--config", required=True)
     ap.add_argument("--panel", default=PANEL)
     ap.add_argument("--unit", default="KNL2")
@@ -726,6 +768,9 @@ def main():
     ap.add_argument("--controls", default="", help="read, tree: genomes known to have the gene")
     ap.add_argument("--outgroups", default="", help="tree: FASTA of non-plant SANTA proteins")
     ap.add_argument("--synteny-dir", default="", help="tree: scan_synteny.py --out-dir folder (cases.tsv)")
+    ap.add_argument("--control-models", default="",
+                    help="tree, verdict: CSV species,sequence,start,end,source: known gene models of controls "
+                         "without an annotated member; a locus on one recovers the control")
     ap.add_argument("--synteny-source", default="",
                     help="tree: count only the slots found from this genome (slots.tsv), e.g. Nepenthes_gracilis")
     ap.add_argument("--phylo-bin", default="")
@@ -744,7 +789,8 @@ def main():
     def say(s=""):
         print(s, flush=True)
 
-    {"build": cmd_build, "search": cmd_search, "read": cmd_read, "tree": cmd_tree}[a.cmd](a, cfg, pdir, odir, say)
+    {"build": cmd_build, "search": cmd_search, "read": cmd_read, "tree": cmd_tree,
+     "verdict": cmd_verdict}[a.cmd](a, cfg, pdir, odir, say)
 
 
 if __name__ == "__main__":

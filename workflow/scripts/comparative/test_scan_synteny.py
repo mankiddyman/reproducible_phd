@@ -26,6 +26,7 @@ Planted (holo genome; panel call; expected verdict)
                                    (an assembly in pieces there)
   C. epithymum KNL2       absent   slot empty: found from a distant ring (Oryza intact, Chamaelirium's remnant)
   C. epithymum NNF1       absent   not tested: no genome has NNF1 (no source)
+  slots.json: every slot's block; the Chionographis MPS1 slot's 300 N counted (gap_runs, gap_bp)
   Chamaelirium Borealin   intact   annotation only: annotated (a member) but no locus in loci.tsv; Chionographis
                                    Borealin must still take its slot from it, the sister (added 2026-12-21, after
                                    Nepenthes' annotated KNL2 had no panel locus and the Droseraceae took Fragaria)
@@ -401,6 +402,18 @@ def main():
         else []
     check(len(bj) == len(rows) and all(c["best"] is None or c["best"]["anchors"] for c in bj),
           f"blocks.json holds every case ({len(bj)} of {len(rows)}) with its deciding block")
+    sj = json.load(open(os.path.join(sdir, "slots.json"))) if os.path.exists(os.path.join(sdir, "slots.json")) \
+        else []
+    mps = [r["slot"] for r in sj if r["species"] == "Chionographis_japonica" and r["unit"] == "MPS1"]
+    borea = [r["slot"] for r in sj if r["species"] == "Chionographis_japonica" and r["unit"] == "Borealin"
+             and r["slot"]["source"] == "Chamaelirium_luteum"]
+    check(len(sj) == len(slots) and all(r["slot"]["anchors"] for r in sj)
+          and any("gap" in b["flags"] and b["gap_runs"] >= 1 and b["gap_bp"] >= 300 for b in mps)
+          and all(int(x["gap_bp"] or 0) == 0 for x in slots if "gap" not in x["flags"] and x["gap_bp"] != "")
+          and any(b["source_genes"] for b in borea),
+          f"slots.json holds every slot ({len(sj)} of {len(slots)}) with its block; the MPS1 gap is counted "
+          f"({[(b['gap_runs'], b['gap_bp']) for b in mps]}); the annotation-only source names its gene "
+          f"({[b['source_genes'] for b in borea]})")
     t_before = os.path.getmtime(fig) if os.path.exists(fig) else 0
     shutil.copy(fig, fig + ".first.png") if os.path.exists(fig) else None
     time.sleep(1.1)

@@ -35,6 +35,9 @@ Checks
   7. verdicts with --synteny-source Ctl_A: Dro_X present, Dro_Y absent (Ctl_A's slot empty, though another source's
      has a gap), Dro_Z not settled (its Ctl_A slot over a gap); from cases.tsv, with a control that was never
      searched: Dro_Y and Dro_Z "not settled"; Ctl_E, left out of the controls, present by its annotated member
+  8. verdict alone (no tree), Dro_X a control without members: recovered by a locus on its known model
+     (--control-models), so every control is and Dro_Y is absent; with the model placed elsewhere, Dro_X is not
+     recovered and Dro_Y is not settled
 usage: python3 test_scan_profile.py --phylo-bin DIR [--seed N] [--keep DIR]
 Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about 4 min.
 """
@@ -354,6 +357,22 @@ def main():
           and "Ctl_Q not searched" in out2 and vrow2["Dro_Y"]["synteny"] == "gap or sequence end",
           f"verdicts from Ctl_A's slots {vd} (Dro_Z: {vrow.get('Dro_Z', {}).get('synteny')}); from cases.tsv, with an "
           f"unsearched control, Ctl_E no control: {vd2}")
+    known = os.path.join(root, "known_models.csv")
+    vout = []
+    for lo, hi, tag in ((pv[1], pv[2], "right"), (1, 100, "wrong")):
+        with open(known, "w") as fh:
+            fh.write(f"species,sequence,start,end,source\nDro_X,{pv[0]},{lo},{hi},planted ({tag} place)\n")
+        rc3, out3 = sp_run("verdict", "--controls", ",".join(CTL + ["Dro_X"]), "--control-models", known,
+                           "--synteny-dir", os.path.join(OUT, "synteny_knl2"), "--synteny-source", "Ctl_A")
+        log.append(out3)
+        v3 = {r["species"]: r["verdict"] for r in csv.DictReader(open(os.path.join(
+            root, OUT, "profile", "KNL2", "verdict.tsv")), delimiter="\t")} if rc3 == 0 else {}
+        vout.append((rc3, out3, v3))
+    (r1, o1, v1), (r2, o2, v2) = vout
+    check(r1 == 0 and "controls: every one recovered" in o1 and "control Dro_X: a locus at chr1" in o1
+          and v1 == {"Dro_Y": "absent", "Dro_Z": "not settled"}
+          and r2 == 0 and "Dro_X not recovered" in o2 and v2 == {"Dro_Y": "not settled", "Dro_Z": "not settled"},
+          f"verdict alone: Dro_X recovered on its known model ({v1}); on a wrong place not recovered ({v2})")
     print(("ALL PASS" if not fails else f"{len(fails)} FAILED") + f" (seed {a.seed}; files in {root})")
     if fails:
         print("\n".join(log)[-6000:])

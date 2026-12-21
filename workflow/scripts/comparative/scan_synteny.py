@@ -56,8 +56,9 @@ Verdicts (fixed before results)
                slot empty                every slot is empty and unflagged: the gene's place lies empty between
                                          conserved neighbours (the plan's case 1)
                no syntenic block         no source, or no block found from any source locus
-Outputs in <out>/synteny/: cases.tsv, slots.tsv, slot_evidence.tsv, slot_genes.tsv, summary_synteny.txt,
-blocks.json (each case with the block of its deciding slot, for --draw-only) and synteny.png: A) every case as a
+Outputs in <out>/synteny/: cases.tsv, slots.tsv (with each slot's runs of >= 10 N and their bp), slot_evidence.tsv,
+slot_genes.tsv, summary_synteny.txt, slots.json (every slot's block, for plot_slot_synteny.py), blocks.json (each
+case with the block of its deciding slot, for --draw-only) and synteny.png: A) every case as a
 cell of a genome x gene grid, genomes grouped by transition; B) micro-synteny of up to 16 cases, grouped by genome:
 published calls the panel does not reproduce, then slots empty in holocentric genomes, genes found in their slot,
 fragments in holocentric genomes (a figure_note in the config is printed above it).
@@ -566,6 +567,7 @@ def main():
                 lo, hi, flags, iL, iR = slot_of(b, genes_f, cl)
                 rec = dict(case=ci, species=f, unit=u, source=src, source_locus=src_rec["locus"],
                            source_ring=ring_of[src], source_status=st_shown,
+                           source_genes=r.get("annotated_genes", ""),
                            contig=b["contig"], lo=lo, hi=hi, flags=flags, rho=b["rho"],
                            n_anchors=len(b["per"]), n_anchor_total=len(anchors), block=(b["lo"], b["hi"]),
                            iL=iL, iR=iR, per=b["per"], anchors=anchors, src_genes=genes,
@@ -597,7 +599,9 @@ def main():
         if "fa" not in rec:
             continue
         rec["seq"] = seqs[rec["fa"]].get((rec["contig"], rec["lo"], rec["hi"]), "")
-        if re.search(f"N{{{GAP_N},}}", rec["seq"]):
+        runs = [len(x) for x in re.findall(f"N{{{GAP_N},}}", rec["seq"])]
+        rec["gap_runs"], rec["gap_bp"] = len(runs), sum(runs)
+        if runs:
             rec["flags"].append("gap")
         if rec["lo"] <= END_BP or rec["hi"] >= rec["clen"] - END_BP:
             rec["flags"].append("sequence end")
@@ -845,7 +849,7 @@ def main():
                           x["hi"], x["hi"] - x["lo"] + 1, x["n_anchors"], x["n_anchor_total"], f"{x['rho']:.2f}",
                           ",".join(x["flags"]), x.get("verdict", ""), f"{x.get('clean_cov', 0):.2f}",
                           f"{x.get('any_cov', 0):.2f}", f"{x.get('bx_cov', 0):.2f}", f"{x.get('gene_cov', 0):.2f}",
-                          x.get("evidence", "")])
+                          x.get("evidence", ""), x.get("gap_runs", ""), x.get("gap_bp", ""), x.get("source_genes", "")])
             for h in x.get("aln", []):
                 erows.append([x["id"], x["species"], x["unit"], "miniprot", describe(h["query"]),
                               x["contig"], x["lo"] + h["start"] - 1, x["lo"] + h["end"] - 1, f"{h['cov']:.2f}",
@@ -864,7 +868,10 @@ def main():
     write_tsv(os.path.join(sdir, "slots.tsv"),
               ["slot", "species", "unit", "source", "source_locus", "contig", "start", "end", "length", "anchors",
                "anchors_of_source", "rho", "flags", "verdict", "clean_coverage", "any_coverage", "blastx_coverage",
-               "annotated_coverage", "evidence"], srows)
+               "annotated_coverage", "evidence", "gap_runs", "gap_bp", "source_genes"], srows)
+    with open(os.path.join(sdir, "slots.json"), "w") as fh:       # every slot's block, for plot_slot_synteny.py
+        json.dump([dict(species=i["species"], unit=i["unit"], call=i["call"], case_verdict=i["verdict"],
+                        slot=block_record(x)) for i in case_info for x in i["slots"]], fh)
     write_tsv(os.path.join(sdir, "slot_evidence.tsv"),
               ["slot", "species", "unit", "tool", "protein", "contig", "start", "end", "coverage", "frameshifts",
                "stops", "identity", "of_the_gene", "nearest_protein"], erows)
@@ -968,9 +975,9 @@ def block_record(b):
     """the deciding slot of a case -> what the figure needs, JSON-ready (blocks.json)"""
     if not b:
         return None
-    keep = ("source", "source_locus", "source_ring", "source_status", "contig", "lo", "hi", "flags", "rho",
-            "n_anchors", "n_anchor_total", "verdict", "iL", "iR", "src_mid", "clean_cov", "any_cov", "bx_cov",
-            "gene_cov", "evidence")
+    keep = ("source", "source_locus", "source_ring", "source_status", "source_genes", "contig", "lo", "hi", "flags",
+            "rho", "n_anchors", "n_anchor_total", "verdict", "iL", "iR", "src_mid", "clean_cov", "any_cov", "bx_cov",
+            "gene_cov", "evidence", "gap_runs", "gap_bp")
     d = {k: b.get(k) for k in keep}
     d["anchors"] = [[o, g, f, i] for o, g, f, i in b["anchors"]]
     d["per"] = {str(o): list(v) for o, v in b["per"].items()}
