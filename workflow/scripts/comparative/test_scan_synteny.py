@@ -27,6 +27,8 @@ Planted (holo genome; panel call; expected verdict)
   C. epithymum KNL2       absent   slot empty: found from a distant ring (Oryza intact, Chamaelirium's remnant)
   C. epithymum NNF1       absent   not tested: no genome has NNF1 (no source)
   slots.json: every slot's block; the Chionographis MPS1 slot's 300 N counted (gap_runs, gap_bp)
+  C. campestris MPS1      intact   listed with --cases (any call) and --sources Ipomoea_cairica: gene in its slot,
+                                   only Ipomoea as source, its annotated gene among the slot's genes
   Chamaelirium Borealin   intact   annotation only: annotated (a member) but no locus in loci.tsv; Chionographis
                                    Borealin must still take its slot from it, the sister (added 2026-12-21, after
                                    Nepenthes' annotated KNL2 had no panel locus and the Droseraceae took Fragaria)
@@ -441,6 +443,21 @@ def main():
           and os.path.getmtime(first) == t_first,
           f"--out-dir with --cases writes apart and leaves synteny/cases.tsv alone (exit {o.returncode}, "
           f"{[r['verdict'] for r in arow]})")
+    o2 = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml", "--miniprot",
+                         a.miniprot, "--diamond", a.diamond, "--threads", "2", "--out-dir", "synteny_src",
+                         "--cases", "Cuscuta_campestris:MPS1", "--sources", "Ipomoea_cairica"], cwd=root,
+                        capture_output=True, text=True)
+    sdir2 = os.path.join(root, "results/comparative/gene_scan/analysis/synteny_src")
+    srow = list(csv.DictReader(open(os.path.join(sdir2, "cases.tsv")), delimiter="\t")) \
+        if os.path.exists(os.path.join(sdir2, "cases.tsv")) else []
+    sj2 = json.load(open(os.path.join(sdir2, "slots.json"))) if os.path.exists(os.path.join(sdir2, "slots.json")) \
+        else []
+    check(o2.returncode == 0 and len(srow) == 1 and srow[0]["verdict"] == "gene in its slot"
+          and sj2 and all(r["slot"]["source"] == "Ipomoea_cairica" for r in sj2)
+          and any(g["member"] == "MPS1" for r in sj2 for g in r["slot"]["slot_genes"]),
+          f"an intact gene listed with --cases, sources from --sources only: C. campestris MPS1 found in its slot "
+          f"from Ipomoea, its annotated gene among the slot's genes ({[r['verdict'] for r in srow]}, "
+          f"{sorted({r['slot']['source'] for r in sj2})})")
     print(("ALL PASS" if not fails else f"{len(fails)} FAILED") + f" (seed {a.seed}; files in {root})")
     if fails:
         print(out[-4000:])

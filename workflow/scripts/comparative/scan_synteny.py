@@ -66,6 +66,7 @@ fragments in holocentric genomes (a figure_note in the config is printed above i
 usage: python3 scan_synteny.py --config config/gene_scan_analysis.yaml [--miniprot P] [--diamond P] [--threads 8]
        [--cases S:U,S:U]    (only these cases, e.g. Chionographis_japonica:CENH3)
        [--draw-only]        (redraw synteny.png from blocks.json and the config; no search, no miniprot or DIAMOND)
+       [--cases SP:GENE,..]  (only these cases, whatever the panel's call)  [--sources SP,..] (sources from these only)
 Run from the repository root after scan_panel.py call. Standard library, PyYAML, miniprot and DIAMOND; matplotlib
 for the figure (skipped with a message if it is missing).
 """
@@ -312,7 +313,10 @@ def main():
     ap.add_argument("--miniprot")
     ap.add_argument("--diamond")
     ap.add_argument("--threads", type=int, default=8)
-    ap.add_argument("--cases", default="", help="only these cases, as species:gene,species:gene")
+    ap.add_argument("--cases", default="", help="only these cases, as species:gene,species:gene (a case listed "
+                                                "here is taken whatever the panel's call, an intact gene too)")
+    ap.add_argument("--sources", default="", help="take sources from these genomes only (comma-separated), "
+                                                  "e.g. Drosera_binata for SYN4's two copies")
     ap.add_argument("--draw-only", action="store_true", help="redraw synteny.png from blocks.json; no search")
     ap.add_argument("--out-dir", default="synteny",
                     help="folder under the config's out for this run (default synteny); another name keeps step 6's "
@@ -388,8 +392,9 @@ def main():
     only = {tuple(x.split(":", 1)) for x in a.cases.split(",") if ":" in x}
 
     # cases
-    cases = [r for r in calls if r["call"] in ("absent", "remnant")
-             and (not only or (r["species"], r["unit"]) in only)]
+    cases = [r for r in calls if (not only and r["call"] in ("absent", "remnant"))
+             or (r["species"], r["unit"]) in only]
+    only_src = {x for x in a.sources.split(",") if x}
     cases.sort(key=lambda r: (rank.get(r["species"], 999), list(units).index(r["unit"])
                               if r["unit"] in units else 999))
     say(f"step 6, synteny at the panel's absences and remnants (scan_synteny.py); "
@@ -490,6 +495,8 @@ def main():
             cand.append(dict(species=msp, unit=u, status=st0 if st0 in STATUS_RANK else "remnant", coverage="",
                              in_orthofinder_input="True", file="chr", contig=cg, start=str(s0), end=str(e0),
                              annotated_genes=f"{mg}({u})", how="annotation only"))
+        if only_src:
+            cand = [r for r in cand if r["species"] in only_src]
         cand.sort(key=lambda r: (ring_of[r["species"]], STATUS_RANK[r["status"]], rank.get(r["species"], 999),
                                  -float(r["coverage"] or 0)))
         picked, per_sp = [], collections.Counter()
@@ -981,6 +988,8 @@ def block_record(b):
     d = {k: b.get(k) for k in keep}
     d["anchors"] = [[o, g, f, i] for o, g, f, i in b["anchors"]]
     d["per"] = {str(o): list(v) for o, v in b["per"].items()}
+    d["slot_genes"] = [dict(gene=g["gene"], length=g["length"], member=g["member"], of_the_gene=g["owned"],
+                            coverage=round(g["cov"], 2)) for g in b.get("genes", [])]
     return d
 
 

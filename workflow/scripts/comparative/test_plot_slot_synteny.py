@@ -13,6 +13,9 @@ Checks
   4. C. epithymum's planted-copy slot: the assembly gap with its 2 N-runs and 600 bp
   5. Ipomoea, planted copy: no block found
   6. C. campestris: the block with the most anchors drawn, the 6-anchor block listed under it
+  7. one column, no --source: per genome its most telling slot (Chamaelirium: the fragment, found from Oryza); a
+     member planted in C. epithymum's slot is named; with --profile-loci, Chionographis "profile: 1 locus" and the
+     others "profile: no hit"
 usage: python3 test_plot_slot_synteny.py --miniprot PATH --diamond PATH [--seed N] [--keep DIR]
 Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about 20 s.
 """
@@ -63,6 +66,9 @@ def main():
         if r["species"] == "Cuscuta_epithymum":
             c["slot"]["flags"], c["slot"]["gap_runs"], c["slot"]["gap_bp"] = ["gap"], 2, 600
         extra.append(c)
+    for r in sj:
+        if r["unit"] == "KNL2" and r["species"] == "Cuscuta_epithymum":
+            r["slot"]["slot_genes"] = [dict(gene="Cep_g1", length=71, member="KNL2", of_the_gene=True, coverage=0.07)]
     for r in first:
         if r["species"] == "Cuscuta_campestris":
             c = copy.deepcopy(r)
@@ -91,9 +97,28 @@ def main():
     cc = [x for x in out.splitlines() if "also chr2:" in x]
     check(len(cc) == 1 and "6 anchors" in cc[0] and "chr2:" not in row.get(("Cuscuta_campestris", "Ory00402"), "x"),
           "C. campestris: the block with the most anchors drawn, the 6-anchor block listed under it")
+    loci = os.path.join(pdir, "loci.tsv")
+    with open(loci, "w") as fh:
+        fh.write("species\tprofile\tsequence\n" + "Chionographis_japonica\tall\tchr1\n"
+                 + "Chionographis_japonica\tminus_x\tchr1\n")
+    png2 = os.path.join(pdir, "knl2_any.png")
+    q2 = subprocess.run([sys.executable, os.path.join(HERE, "plot_slot_synteny.py"), "--config",
+                         "config/gene_scan_analysis.yaml", "--synteny-dir", pdir, "--unit", "KNL2", "--labels",
+                         "any=nearest relative with KNL2", "--profile-loci", loci, "--out-png", png2], cwd=root,
+                        capture_output=True, text=True)
+    out2 = q2.stdout + q2.stderr
+    lines2 = [x for x in out2.splitlines() if re.match(r"  \S", x)]
+    row2 = {x.split()[0]: x for x in lines2}
+    check(q2.returncode == 0 and os.path.exists(png2) and len(lines2) == 5
+          and "from Oryza_sativa" in row2.get("Chamaelirium_luteum", "") and "a fragment is there" in
+          row2.get("Chamaelirium_luteum", "") and "in the slot: Cep_g1 71 aa (KNL2 member)" in
+          row2.get("Cuscuta_epithymum", "") and "[profile: 1 locus]" in row2.get("Chionographis_japonica", "")
+          and "[profile: no hit]" in row2.get("Chamaelirium_luteum", ""),
+          f"one column: Chamaelirium's fragment from Oryza, C. epithymum's member named "
+          f"({row2.get('Cuscuta_epithymum', '')[-60:]})")
     print(("ALL PASS" if not fails else f"{len(fails)} FAILED") + f" (seed {a.seed}; files in {root})")
     if fails:
-        print(out[-3000:])
+        print(out[-3000:] + out2[-3000:])
     elif not a.keep:
         shutil.rmtree(root, ignore_errors=True)
     sys.exit(1 if fails else 0)
