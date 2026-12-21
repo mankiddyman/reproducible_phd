@@ -25,8 +25,12 @@ Terms
              genome without members, Chionographis: when a candidate there is confirmed by the tree)
   candidate  a locus of the "all" profile that overlaps no annotated member of the gene; its ORF segments, in
              genomic order, are its sequence for the tree
-  confirmed  a candidate inside the clade of the gene's plant proteins (members and Arabidopsis), that clade at
-             UFBoot >= 95, in a tree with non-plant SANTA proteins as outgroup (a fungal contaminant falls outside)
+  confirmed  a candidate inside the clade of the gene's plant proteins (members and Arabidopsis), in the ML tree and
+             in >= 95% of its 1000 UFBoot trees, in a tree with non-plant SANTA proteins as outgroup (a fungal
+             contaminant falls outside). The plant clade, in each tree: rooted on a non-plant protein, the smallest
+             clade holding every plant protein, none if a non-plant protein falls inside it. Counted per candidate,
+             so that a short fragment that wanders does not lower the support of the others. MAFFT on one thread and
+             IQ-TREE on one thread (-T 1, --seed 1): the same input gives the same tree
 Verdict per searched genome that is no control (fixed before results; the plan's decision of 2026-12-21)
   present       a confirmed candidate
   absent        every control recovered, no confirmed candidate, and the gene's slot found empty by the synteny run
@@ -35,7 +39,8 @@ Verdict per searched genome that is no control (fixed before results; the plan's
   not settled   anything else, with the reason
 A sequence file that esl-translate or hmmsearch refuses (a character outside its alphabet, such as "-" or a digit)
 is searched as a copy in which such characters are read as N (DNA) or X (protein), and "-" and "." are dropped
-from proteins; the search output says so.
+from proteins; the search output says so. An unplaced/debris file without a FASTA record (an empty file) is
+skipped, and the output says so.
 
 subcommands, from the repository root:
   build   --config C --unit KNL2 --phylo-bin B [--leave-out SP,SP] [--threads N]
@@ -95,6 +100,33 @@ def run(cmd, log, stdout=None, check=True):
 
 
 DNA_OK = b"ACGTURYMKSWHBVDNXacgturymkswhbvdnx"
+
+
+def has_record(path):
+    """True when the file's first non-blank line is a FASTA header"""
+    with open(path, "rb") as fh:
+        for line in fh:
+            if line.strip():
+                return line.startswith(b">")
+    return False
+
+
+def plant_side(root, order, plant, outs):
+    """rooted on a non-plant protein: (the smallest clade holding every plant protein, its node), or (None, None)
+    when a non-plant protein falls inside it"""
+    allv = root.leaves
+    present = sorted(outs & allv)
+    o = present[0] if present else None
+    best, node = None, None
+    for n in order:
+        if n is root:
+            continue
+        side = n.leaves if (o is None or o not in n.leaves) else allv - n.leaves
+        if plant <= side and (best is None or len(side) < len(best)):
+            best, node = side, n
+    if best is None or best & outs:
+        return None, None
+    return best, node
 
 
 def sanitize(src, dst, kind):
@@ -197,7 +229,7 @@ def cmd_build(a, cfg, pdir, odir, say):
             if len(items) > 1:
                 with open(base + ".aln.faa", "w") as fo:
                     run([os.path.join(B, "mafft"), "--localpair", "--maxiterate", "1000", "--preservecase",
-                         "--thread", str(a.threads), base + ".faa"], log, stdout=fo)
+                         "--thread", "1", base + ".faa"], log, stdout=fo)
             else:
                 shutil.copy(base + ".faa", base + ".aln.faa")
             run([os.path.join(B, "hmmbuild"), "--amino", "--informat", "afa", "--cpu", str(a.threads), "-n",
@@ -248,7 +280,9 @@ def cmd_search(a, cfg, pdir, odir, say):
     t0 = time.time()
     files = [("chr", G[sp]["chr_fa"])]
     ex = G[sp].get("extra_fa") or ""
-    if ex and os.path.exists(ex):
+    if ex and os.path.exists(ex) and not has_record(ex):
+        say(f"{sp}: {ex} holds no FASTA record (an empty file): skipped")
+    elif ex and os.path.exists(ex):
         copy, same, n = extra_is_copy(G[sp]["chr_fa"], ex)
         if copy:
             say(f"{sp}: {ex} skipped (repeats {same} of the {n} _chr.fa lengths)")
@@ -537,19 +571,32 @@ def cmd_tree(a, cfg, pdir, odir, say):
         log = open(os.path.join(td, "tree.log"), "w")
         B = a.phylo_bin
         with open(aln, "w") as fo:
-            run([os.path.join(B, "mafft"), "--localpair", "--maxiterate", "1000", "--thread", str(a.threads), fa],
+            run([os.path.join(B, "mafft"), "--localpair", "--maxiterate", "1000", "--thread", "1", fa],
                 log, stdout=fo)
         run([os.path.join(B, "trimal"), "-in", aln, "-out", trim, "-fasta", "-automated1"], log)
         ncol = sum(len(x.strip()) for x in open(trim).read().split(">")[1].split("\n")[1:]) \
             if os.path.exists(trim) and os.path.getsize(trim) else 0
         use = trim if ncol >= 30 else aln
         run([os.path.join(B, "iqtree3"), "-s", use, "-m", "MFP", "-B", "1000", "--bnni", "--alrt", "1000", "-T",
-             "AUTO", "--threads-max", str(a.threads), "--seed", "1", "--prefix", pre, "-redo", "--quiet"], log)
+             "1", "--seed", "1", "-wbt", "--prefix", pre, "-redo", "--quiet"], log)
         root, order = parse_newick(open(pre + ".treefile").read())
         leaf = {n.name: n for n in order if not n.children}
-        side, edge = family_clade(root, order, frozenset(plant & set(leaf)))
+        pl = frozenset(plant & set(leaf))
+        side, edge = plant_side(root, order, pl, outs)
+        if side is None:                               # no plant clade in the ML tree: report the nearest thing
+            side, edge = family_clade(root, order, pl)
+            side = frozenset()
         sup = support(edge.name) if edge is not None and edge.children else (None, None)
-        ok_clade = sup[1] is not None and sup[1] >= UFBOOT_OK
+        boot, nboot = collections.Counter(), 0
+        if os.path.exists(pre + ".ufboot"):
+            for line in open(pre + ".ufboot"):
+                if not line.strip():
+                    continue
+                broot, border = parse_newick(line)
+                bside, _ = plant_side(broot, border, pl, outs)
+                nboot += 1
+                for lab in cand:
+                    boot[lab] += bool(bside) and lab in bside
         sub = {}
         for agi in agis:
             U = frozenset(k for k, c in label_class.items() if c == agi and k in leaf)
@@ -559,27 +606,29 @@ def cmd_tree(a, cfg, pdir, odir, say):
                      f"{len(outs)} non-plant SANTA proteins; trimAl kept {ncol} columns"
                      + ("" if use == trim else " (too few: the untrimmed alignment was used)"))
         lines.append(f"  the plant {a.unit} clade: {len(side & plant)} of {len(plant)} plant proteins, support "
-                     f"{fmt_support(sup)}; non-plant proteins inside: {len(side & outs)}")
+                     f"{fmt_support(sup)}; non-plant proteins inside: {len(side & outs)}; a candidate is confirmed "
+                     f"when inside it in the ML tree and in >= {UFBOOT_OK:g}% of the {nboot} UFBoot trees")
         for lab in sorted(cand, key=lambda k: float(cand_rows[k]["best_i_evalue"])):
             r = cand_rows[lab]
             inside = lab in side
             cl = [names[agis.index(g)] for g, (sd, _) in sub.items() if lab in sd]
             sis, slab = sister_of(leaf[lab], edge) if edge is not None and lab in leaf else ([], "")
             ss = ", ".join(sorted(sis))[:160]
-            conf = inside and ok_clade
-            placed[lab] = dict(row=r, inside=inside, confirmed=conf, cls=cl, sister=ss)
+            share = 100 * boot[lab] / nboot if nboot else 0.0
+            conf = inside and share >= UFBOOT_OK
+            placed[lab] = dict(row=r, inside=inside, confirmed=conf, cls=cl, sister=ss, share=share)
             lines.append(f"  {r['species']} {r['file']} {r['sequence']}:{int(r['start']) / 1e6:.3f} Mb (i-Evalue "
                          f"{float(r['best_i_evalue']):.1e}, best model {r.get('best_model', '?')}): "
-                         f"{'INSIDE' if inside else 'outside'} the plant clade"
+                         f"{'INSIDE' if inside else 'outside'} the plant clade, in {share:.0f}% of UFBoot trees"
                          + (f" (in the {', '.join(cl)} clade)" if cl and inside else "")
                          + f"; sister {ss or '?'} ({fmt_support(support(slab)) if slab else 'none'})"
                          + ("; CONFIRMED" if conf else ""))
         write_tsv(os.path.join(odir, "placements.tsv"),
-                  ["label", "species", "file", "sequence", "start", "inside_plant_clade", "plant_clade_ufboot",
-                   "classes", "confirmed", "sister_group"],
+                  ["label", "species", "file", "sequence", "start", "inside_plant_clade", "inside_share_ufboot",
+                   "plant_clade_ufboot", "classes", "confirmed", "sister_group"],
                   [[k, v["row"]["species"], v["row"]["file"], v["row"]["sequence"], v["row"]["start"], v["inside"],
-                    "" if sup[1] is None else f"{sup[1]:g}", ",".join(v["cls"]), v["confirmed"], v["sister"]]
-                   for k, v in placed.items()])
+                    f"{v['share']:.1f}", "" if sup[1] is None else f"{sup[1]:g}", ",".join(v["cls"]), v["confirmed"],
+                    v["sister"]] for k, v in placed.items()])
     else:
         lines.append("scan_profile.py tree: no candidate in any genome, so no tree")
     # verdicts
@@ -645,7 +694,7 @@ def cmd_tree(a, cfg, pdir, odir, say):
             v, r = "present", "; ".join(parts)
         elif gate and sv == "slot empty":
             v, r = "absent", "every control recovered, no confirmed candidate" + (
-                f" ({len(unconf)} candidates outside the plant clade)" if unconf else "") + ", slot empty"
+                f" ({len(unconf)} candidates not confirmed by the tree)" if unconf else "") + ", slot empty"
         else:
             parts = []
             if not gate:
@@ -653,7 +702,7 @@ def cmd_tree(a, cfg, pdir, odir, say):
             if sv != "slot empty":
                 parts.append(f"synteny: {sv}")
             if unconf:
-                parts.append(f"{len(unconf)} candidates outside the plant clade")
+                parts.append(f"{len(unconf)} candidates not confirmed by the tree")
             v, r = "not settled", "; ".join(parts)
         vrows.append([sp, a.unit, v, r, sv, len(conf), len(unconf)])
         lines.append(f"  {sp}: {v.upper()} ({r})")

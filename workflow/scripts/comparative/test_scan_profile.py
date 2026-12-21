@@ -12,7 +12,7 @@ Planted
   Ctl_A .. Ctl_E   controls: annotated alpha members (Ctl_A, Ctl_B, Ctl_C, Ctl_D, Ctl_E; Ctl_E's is a round-2 member
                    whose best hit is Ctl_A's) and beta members (Ctl_A, Ctl_B, Ctl_C); protein ids are transcript ids
                    (.t1), the GFF3 gene ids are not; Ctl_D's proteome holds "-", "." and a digit, which hmmsearch
-                   refuses
+                   refuses; Ctl_C's debris file is empty (0 bytes), which esl-translate refuses
   Dro_X            a divergent alpha copy (50% from the ancestor), not annotated, on the minus strand
   Dro_Y            nothing; its chromosome holds "-----", which esl-translate refuses; its debris file (extra
                    file) holds no ORF of 20 aa
@@ -24,21 +24,23 @@ Checks
   1. build: alpha and beta models in all.hmm, from every member of their class plus Arabidopsis; the round-2 member
      classed through the member it hit; minus_Ctl_A leaves Ctl_A's proteins out
   2. read: every control recovered, with the full profile and without its own copy; Ctl_D's proteome and Dro_Y's
-     chromosome searched as cleaned copies
+     chromosome searched as cleaned copies; Ctl_C's empty debris file skipped
   3. Dro_X: a new locus over the planted gene, on the minus strand, i-Evalue <= 1e-3
   4. miniprot, with the panel's settings and the members as queries, finds less than half of the Dro_X gene: the
      profile sees what the panel's search cannot
   5. Dro_Y: searched, both files, and no locus; Dro_Z: a new locus on the debris file at the fungal gene
-  6. tree: the Dro_X candidate inside the plant KNL2 clade, confirmed, its best model alpha; the Dro_Z candidate
-     outside it, beside the fungal outgroups
+  6. tree: the Dro_X candidate inside the plant KNL2 clade in >= 95% of the UFBoot trees, confirmed, its best model
+     alpha; the Dro_Z candidate outside it, beside the fungal outgroups; the same input gives the same alignment and
+     tree (the two tree runs below)
   7. verdicts with --synteny-source Ctl_A: Dro_X present, Dro_Y absent (Ctl_A's slot empty, though another source's
      has a gap), Dro_Z not settled (its Ctl_A slot over a gap); from cases.tsv, with a control that was never
      searched: Dro_Y and Dro_Z "not settled"; Ctl_E, left out of the controls, present by its annotated member
 usage: python3 test_scan_profile.py --phylo-bin DIR [--seed N] [--keep DIR]
-Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about 2 min.
+Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about 4 min.
 """
 import argparse
 import csv
+import hashlib
 import os
 import random
 import shutil
@@ -176,6 +178,10 @@ def build(root, rng):
             extra = os.path.join("results", sp, "assembly_final", f"{sp}_unplaced.fa")
             write_fa(os.path.join(root, extra), [("debris_1", g), ("debris_2", dna(rng, 9000))])
             planted[(sp, "fungal")] = ("debris_1", 3001, len(g) - 3000, "+")
+        elif sp == "Ctl_C":                            # an empty debris file
+            extra = os.path.join("results", sp, "assembly_final", f"{sp}_unplaced.fa")
+            os.makedirs(os.path.dirname(os.path.join(root, extra)), exist_ok=True)
+            open(os.path.join(root, extra), "w").close()
         elif sp == "Dro_Y":
             extra = os.path.join("results", sp, "assembly_final", f"{sp}_unplaced.fa")
             write_fa(os.path.join(root, extra), [("tiny_1", "ACGTACGTACGTAC"), ("tiny_2", "ACG")])
@@ -262,9 +268,10 @@ def main():
     log.append(out)
     check(rc == 0 and out.count("control: recovered with the full profile: yes; without its own copy (minus_") == 5
           and "NO" not in out and "Dro_Y: esl-translate refused" in searched and "Ctl_D: hmmsearch refused" in searched
+          and "holds no FASTA record (an empty file): skipped" in searched
           and "ctl_d_g5.t1" in out.split("Ctl_D (control")[1].split("\n  Ctl_E")[0],
           "read: every control recovered, with the full profile and without its own copy; Dro_Y's chromosome and "
-          "Ctl_D's proteome searched as cleaned copies")
+          "Ctl_D's proteome searched as cleaned copies; Ctl_C's empty debris file skipped")
     loci = list(csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "loci.tsv")), delimiter="\t")) \
         if rc == 0 else []
     pv = planted[("Dro_X", "alpha_divergent")]
@@ -312,13 +319,21 @@ def main():
     log.append(out)
     pl = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "placements.tsv")),
                                                    delimiter="\t")} if rc == 0 else {}
+    td = os.path.join(root, OUT, "profile", "KNL2", "tree")
+    digest = lambda: [hashlib.md5(open(os.path.join(td, f), "rb").read()).hexdigest() if os.path.exists(
+        os.path.join(td, f)) else "" for f in ("aln.faa", "tree.treefile", "tree.ufboot")]
+    first = digest()
     cand = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2",
                                                                       "candidates.tsv")), delimiter="\t")} \
         if rc == 0 else {}
     check(pl.get("Dro_X", {}).get("confirmed") == "True" and cand.get("Dro_X", {}).get("best_model") == "KNL2_AT5G02520"
+          and float(pl.get("Dro_X", {}).get("inside_share_ufboot", 0)) >= 95
+          and float(pl.get("Dro_Z", {}).get("inside_share_ufboot", 100)) < 95
           and pl.get("Dro_Z", {}).get("inside_plant_clade") == "False"
           and "fungus" in pl.get("Dro_Z", {}).get("sister_group", ""),
-          f"tree: Dro_X inside the plant clade (alpha), confirmed; Dro_Z outside, beside the fungi "
+          f"tree: Dro_X inside the plant clade (alpha) in {pl.get('Dro_X', {}).get('inside_share_ufboot')}% of "
+          f"UFBoot trees, confirmed; Dro_Z outside ({pl.get('Dro_Z', {}).get('inside_share_ufboot')}%), beside the "
+          f"fungi "
           f"({ {k: (v['inside_plant_clade'], v['classes'], v['confirmed'], v['sister_group'][:40]) for k, v in pl.items()} })")
     vrow = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "verdict.tsv")),
                                                     delimiter="\t")} if rc == 0 else {}
@@ -330,6 +345,9 @@ def main():
     vrow2 = {r["species"]: r for r in csv.DictReader(open(os.path.join(root, OUT, "profile", "KNL2", "verdict.tsv")),
                                                      delimiter="\t")}
     vd2 = {k: v["verdict"] for k, v in vrow2.items()}
+    second = digest()
+    check(all(first) and first == second, f"the same input, the same alignment, tree and UFBoot trees in two runs "
+          f"({[x[:8] for x in first]} / {[x[:8] for x in second]})")
     check(vd == {"Dro_X": "present", "Dro_Y": "absent", "Dro_Z": "not settled"}
           and "gap" in vrow.get("Dro_Z", {}).get("synteny", "")
           and vd2 == {"Ctl_E": "present", "Dro_X": "present", "Dro_Y": "not settled", "Dro_Z": "not settled"}
