@@ -26,11 +26,14 @@ Planted (holo genome; panel call; expected verdict)
                                    (an assembly in pieces there)
   C. epithymum KNL2       absent   slot empty: found from a distant ring (Oryza intact, Chamaelirium's remnant)
   C. epithymum NNF1       absent   not tested: no genome has NNF1 (no source)
+  Chamaelirium Borealin   intact   annotation only: annotated (a member) but no locus in loci.tsv; Chionographis
+                                   Borealin must still take its slot from it, the sister (added 2026-12-21, after
+                                   Nepenthes' annotated KNL2 had no panel locus and the Droseraceae took Fragaria)
 Sources: Chamaelirium's CENH3 copy is not annotated (no member), so its source protein comes from the panel's alignment
 there (hits/<sp>.chr.gff); C. campestris' MPS1 is annotated, its member protein is used. Oryza is a second, more
 distant source for the T2 cases.
 Also: the figure is drawn and --draw-only redraws it from blocks.json, the inverted block reads rho < 0, every case
-is in cases.tsv.
+is in cases.tsv; --out-dir with --cases writes a second run apart and leaves the first one's cases.tsv as it was.
 usage: python3 test_scan_synteny.py [--miniprot PATH] [--diamond PATH] [--seed N] [--keep DIR]
 Prints one line per check and "ALL PASS" (exit 0), or the failures (exit 1). Takes about a minute.
 """
@@ -275,10 +278,14 @@ def build(root, rng, mp):
                 ("Cuscuta_epithymum", "MPS1"): "absent", ("Cuscuta_epithymum", "Survivin-like"): "absent",
                 ("Cuscuta_epithymum", "KNL2"): "absent", ("Cuscuta_epithymum", "NNF1"): "absent",
                 ("Chamaelirium_luteum", "KNL2"): "remnant"}
+    annotation_only = {("Chamaelirium_luteum", "Borealin")}
     for sp in GEN:
         for u, _, _ in PG:
             call = expected.get((sp, u), "intact" if (sp, u) in locs else "absent")
             v = locs.get((sp, u))
+            if (sp, u) in annotation_only:
+                crows.append([sp, u, "x", call, call, 0, 0, 1, 0, 1, v[4], "annotation only (1.00 of test)"])
+                continue
             if call in ("intact", "remnant") and v:
                 ann = f"{v[4]}({u})" if isinstance(v[4], str) else ""
                 cov = "0.98" if call == "intact" else "0.20"
@@ -377,6 +384,11 @@ def main():
            and "H3" in g["nearest_protein"]]
     check(bool(h3g) and all(g["of_the_gene"] == "False" for g in h3g),
           "the annotated H3 gene in CENH3's slot is listed and not taken for CENH3")
+    bo = rows.get(("Chionographis_japonica", "Borealin"), {})
+    check("Chamaelirium_luteum" in bo.get("sources", "") and "annotation only" in bo.get("sources", "")
+          and "(from Chamaelirium_luteum)" in bo.get("deciding_slot", ""),
+          "Chionographis Borealin takes its slot from the sister's annotated copy with no panel locus (sources: "
+          f"{bo.get('sources', '')[:120]}; deciding: {bo.get('deciding_slot', '')[:60]})")
     kn = rows.get(("Chionographis_japonica", "KNL2"), {})
     check("Chamaelirium_luteum" in kn.get("sources", "") and "remnant" in kn.get("sources", "")
           and "(from Chamaelirium_luteum)" in kn.get("deciding_slot", ""),
@@ -404,6 +416,18 @@ def main():
     check(len(rows) == len([r for r in csv.DictReader(open(os.path.join(
         root, "results/comparative/gene_scan/analysis/panel/calls.tsv")), delimiter="\t")
         if r["call"] in ("absent", "remnant")]), "every absent or remnant call is a case")
+    first = os.path.join(sdir, "cases.tsv")
+    t_first = os.path.getmtime(first)
+    time.sleep(1.1)
+    o = subprocess.run([sys.executable, SCRIPT, "--config", "config/gene_scan_analysis.yaml", "--miniprot",
+                        a.miniprot, "--diamond", a.diamond, "--threads", "2", "--out-dir", "synteny_alt",
+                        "--cases", "Chionographis_japonica:Borealin"], cwd=root, capture_output=True, text=True)
+    alt = os.path.join(root, "results/comparative/gene_scan/analysis/synteny_alt/cases.tsv")
+    arow = list(csv.DictReader(open(alt), delimiter="\t")) if os.path.exists(alt) else []
+    check(o.returncode == 0 and len(arow) == 1 and arow[0]["verdict"] == "fragment in its slot"
+          and os.path.getmtime(first) == t_first,
+          f"--out-dir with --cases writes apart and leaves synteny/cases.tsv alone (exit {o.returncode}, "
+          f"{[r['verdict'] for r in arow]})")
     print(("ALL PASS" if not fails else f"{len(fails)} FAILED") + f" (seed {a.seed}; files in {root})")
     if fails:
         print(out[-4000:])

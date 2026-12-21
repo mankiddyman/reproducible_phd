@@ -18,7 +18,9 @@ Terms
             from Luzula, an intact copy two rings out, and landed in the wrong place, while Chamaelirium keeps a
             remnant of KNL2 at the orthologous locus (Kuo 2025, Supp. Fig. 6). The source protein is the annotated
             copy at that locus if it is a member of the gene, else the translation of the panel's best alignment
-            there
+            there. A member of the gene where the panel kept no locus (a call noted "annotation only") is a source
+            too, at its gene's place in the GFF3 (2026-12-21: Nepenthes' KNL2 had no panel locus, so the Droseraceae
+            took Fragaria, a ring further out); --out-dir writes a run like that apart from step 6's results
   anchors   the 15 annotated genes on each side of the source locus whose OrthoFinder family has at most 3x the
             genome's usual copies per gene in the source genome and between 1 and 3x in the case genome, and holds
             none of the gene's members (big families place nothing)
@@ -311,11 +313,14 @@ def main():
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--cases", default="", help="only these cases, as species:gene,species:gene")
     ap.add_argument("--draw-only", action="store_true", help="redraw synteny.png from blocks.json; no search")
+    ap.add_argument("--out-dir", default="synteny",
+                    help="folder under the config's out for this run (default synteny); another name keeps step 6's "
+                         "results as they are")
     a = ap.parse_args()
     cfg = load_cfg(a.config)
     t0 = time.time()
     pdir = os.path.join(cfg["out"], "panel")
-    sdir = os.path.join(cfg["out"], "synteny")
+    sdir = os.path.join(cfg["out"], a.out_dir)
     if a.draw_only:
         bj = os.path.join(sdir, "blocks.json")
         if not os.path.exists(bj):
@@ -351,6 +356,7 @@ def main():
     root = parse_newick(open(cfg["species_tree"]).read())
     _, groups, _ = run_tables(cfg["orthofinder"])
     calls = read_tsv(os.path.join(pdir, "calls.tsv"))
+    call_of = {(r["species"], r["unit"]): r["call"] for r in calls}
     base = {}
     for r in calls:
         try:
@@ -465,6 +471,24 @@ def main():
         ring_of = {x: i for i, ring in enumerate(rings) for x in ring}
         cand = [r for r in loci.get(u, []) if r["species"] != f and r["species"] in ring_of
                 and r["status"] in STATUS_RANK and r.get("in_orthofinder_input") == "True" and r["file"] == "chr"]
+        # an annotated member where the panel kept no locus (its call "annotation only") marks the gene's place as
+        # well: on 2026-12-21 Nepenthes' KNL2 had no panel locus, so the Droseraceae took Fragaria, a ring further
+        # out, as their source, and 5 of 6 slots ended at a gap or a sequence end
+        have = {r["species"] for r in loci.get(u, []) if r["status"] in STATUS_RANK
+                and r.get("in_orthofinder_input") == "True" and r["file"] == "chr"}
+        for (msp, mg), mu in sorted(mem_unit.items()):
+            if mu != u or msp == f or msp in have or msp not in ring_of:
+                continue
+            gm = genome(msp)
+            gid = gm.alias.get(mg, mg)
+            if gid not in gm.pos:
+                continue
+            cg, ig = gm.pos[gid]
+            s0, e0, _ = gm.by[cg][ig]
+            st0 = call_of.get((msp, u), "")
+            cand.append(dict(species=msp, unit=u, status=st0 if st0 in STATUS_RANK else "remnant", coverage="",
+                             in_orthofinder_input="True", file="chr", contig=cg, start=str(s0), end=str(e0),
+                             annotated_genes=f"{mg}({u})", how="annotation only"))
         cand.sort(key=lambda r: (ring_of[r["species"]], STATUS_RANK[r["status"]], rank.get(r["species"], 999),
                                  -float(r["coverage"] or 0)))
         picked, per_sp = [], collections.Counter()
@@ -532,7 +556,8 @@ def main():
                     if g in gf.pos:
                         hits.append((gf.pos[g][0], gf.pos[g][1], o))
             blocks = find_blocks(hits)
-            src_rec = dict(species=src, locus=f"{r['contig']}:{ls}-{le}", status=r["status"],
+            st_shown = r["status"] + (", annotation only" if r.get("how") else "")
+            src_rec = dict(species=src, locus=f"{r['contig']}:{ls}-{le}", status=st_shown,
                            protein=swhat or "none", anchors=len(anchors), blocks=len(blocks), ring=ring_of[src])
             info["sources"].append(src_rec)
             for bi, b in enumerate(blocks):
@@ -540,7 +565,7 @@ def main():
                 cl = clen.get(b["contig"], genes_f[-1][1])
                 lo, hi, flags, iL, iR = slot_of(b, genes_f, cl)
                 rec = dict(case=ci, species=f, unit=u, source=src, source_locus=src_rec["locus"],
-                           source_ring=ring_of[src], source_status=r["status"],
+                           source_ring=ring_of[src], source_status=st_shown,
                            contig=b["contig"], lo=lo, hi=hi, flags=flags, rho=b["rho"],
                            n_anchors=len(b["per"]), n_anchor_total=len(anchors), block=(b["lo"], b["hi"]),
                            iL=iL, iR=iR, per=b["per"], anchors=anchors, src_genes=genes,
