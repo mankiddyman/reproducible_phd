@@ -1,49 +1,39 @@
-#!/bin/bash
-set -euo pipefail
-ROOT=/netscratch/dep_mercier/grp_marques/Aaryan/reproducible_phd
-OUT=$ROOT/results/comparative/subgenome_prototype/cds
-GSD=$ROOT/results/comparative/genespace/results
-mkdir -p "$OUT"
+#!/usr/bin/env bash
+# make_cds.sh -- one CDS and one peptide for every gene that went into GENESPACE, named species@gene
+#   cds/all_cds_tagged.fa   from each species' genome and gene models, on the chromosomes of config/genespace.csv
+#   wgd/all_pep.fa          GENESPACE's own peptides
+# Stops if a chromosome GENESPACE saw is missing from the genome, or if over 5% of a species' genes have no CDS.
+# (The chromosome check used to read the wrong column of combBed.txt and could never fire.)
+set -uo pipefail
+ROOT=${REPO:-/netscratch/dep_mercier/grp_marques/Aaryan/reproducible_phd}
+GS=$ROOT/results/comparative/genespace
+cd "$ROOT/results/comparative/subgenome_prototype" || exit 1
+mkdir -p cds wgd
 
-tail -n +2 "$ROOT/config/genespace.csv" | tr -d '\r' | while IFS=, read -r sp stage regex gsname ploidy; do
-  [ -z "${sp:-}" ] && continue
-  GEN="$ROOT/results/$sp/assembly_final/$stage/${sp}_chr.fa"
-  SUB="$ROOT/results/comparative/genespace/gff/${sp}.gff3"      # the SUBSET gff GENESPACE used
-  FULL="$ROOT/results/$sp/annotation/final/${sp}.final.gff3"
-  PEP="$ROOT/results/comparative/genespace/peptide/${sp}.fa"
+one() {                                                       # species, stage, chromosome pattern
+  local sp=$1 gen=$ROOT/results/$1/assembly_final/$2/$1_chr.fa gff=$ROOT/results/$1/annotation/final/$1.final.gff3 pep=$GS/peptide/$1.fa f gone n miss
+  for f in "$gen" "$gff" "$pep"; do [ -s "$f" ] || { echo "  $sp: not found: $f"; return 1; }; done
+  [ -s "$gen.fai" ] || samtools faidx "$gen" || return 1
+  gone=$(comm -13 <(cut -f1 "$gen.fai" | sort -u) <(awk -F'\t' -v s="$sp" '$8 == s { print $1 }' "$GS/results/combBed.txt" | sort -u) | head -3 | tr '\n' ' ')
+  [ -z "$gone" ] || { echo "  $sp: in combBed.txt but not in the genome: $gone"; return 1; }
+  awk -F'\t' -v re="$3" '/^#/ || $1 ~ re' "$gff" > "cds/$sp.subset.gff3"
+  gffread "cds/$sp.subset.gff3" -g "$gen" -x - 2> /dev/null | sed "s/^>/>$sp@/" > "cds/$sp.cds.tagged.fa"
+  sed "s/^>/>$sp@/" "$pep" > "cds/$sp.pep.tagged.fa"
+  n=$(grep -c '^>' "cds/$sp.pep.tagged.fa")
+  miss=$(comm -23 <(grep '^>' "cds/$sp.pep.tagged.fa" | cut -d' ' -f1 | sort) <(grep '^>' "cds/$sp.cds.tagged.fa" | cut -d' ' -f1 | sort) | wc -l)
+  echo "  $sp: $n genes, $miss without a CDS"
+  [ $((miss * 20)) -le "$n" ]
+}
 
-  # ASSERTION 1 - genome exists at the stage named in config
-  [ -s "$GEN" ] || { echo "MISSING genome for $sp: $GEN" >&2; exit 1; }
-  [ -s "$PEP" ] || { echo "MISSING genespace peptide for $sp" >&2; exit 1; }
-
-  # prefer the stored subset gff; else rebuild it with the SAME regex
-  if [ -s "$SUB" ]; then GFF="$SUB"
-  else
-    [ -s "$FULL" ] || { echo "MISSING gff for $sp" >&2; exit 1; }
-    GFF="$OUT/${sp}.subset.gff3"
-    awk -F'\t' -v re="$regex" '/^#/{print; next} $1 ~ re' "$FULL" > "$GFF"
-  fi
-
-  # ASSERTION 2 - genome contains every chromosome combBed has for this species
-  [ -s "$GEN.fai" ] || samtools faidx "$GEN"
-  comm -13 <(cut -f1 "$GEN.fai" | sort -u) \
-           <(awk -F'\t' -v s="$sp" 'NR>1 && $6==s {print $1}' "$GSD/combBed.txt" | sort -u) > "$OUT/.miss"
-  if [ -s "$OUT/.miss" ]; then
-    echo "GENOME MISMATCH for $sp ($stage): combBed chromosomes absent from $GEN" >&2
-    head -5 "$OUT/.miss" >&2; exit 1
-  fi
-
-  gffread "$GFF" -g "$GEN" -x "$OUT/${sp}.cds.fa" 2>/dev/null
-
-  # ASSERTION 3 - one CDS per GENESPACE peptide, same IDs
-  NP=$(grep -c '^>' "$PEP"); NC=$(grep -c '^>' "$OUT/${sp}.cds.fa")
-  SHARED=$(comm -12 <(grep '^>' "$PEP" | sed 's/^>//;s/[[:space:]].*//' | sort) \
-                    <(grep '^>' "$OUT/${sp}.cds.fa" | sed 's/^>//;s/[[:space:]].*//' | sort) | wc -l)
-  printf '%-22s stage=%-19s pep=%-6s cds=%-6s shared=%-6s\n' "$sp" "$stage" "$NP" "$NC" "$SHARED"
-  [ "$SHARED" -ge $((NP * 95 / 100)) ] || { echo "  ID MISMATCH for $sp" >&2; exit 1; }
-
-  seqkit replace -p '^' -r "${sp}@" "$OUT/${sp}.cds.fa" > "$OUT/${sp}.cds.tagged.fa"
-done
-rm -f "$OUT/.miss"
-cat "$OUT"/*.cds.tagged.fa > "$OUT/all_cds_tagged.fa"
-echo; seqkit stats "$OUT/all_cds_tagged.fa"
+pids=()
+while IFS=, read -r sp stage re _; do
+  [ -n "$sp" ] || continue
+  one "$sp" "$stage" "$re" & pids+=($!)
+done < <(tail -n +2 "$ROOT/config/genespace.csv" | tr -d '\r')
+bad=0
+for p in "${pids[@]}"; do wait "$p" || bad=1; done
+[ "$bad" -eq 0 ] || { echo "  *** stopped: see above ***"; exit 1; }
+cat cds/*.cds.tagged.fa > cds/all_cds_tagged.fa
+cat cds/*.pep.tagged.fa > wgd/all_pep.fa
+rm -f cds/*.pep.tagged.fa
+echo "  $(grep -c '^>' cds/all_cds_tagged.fa) CDS, $(grep -c '^>' wgd/all_pep.fa) peptides"
