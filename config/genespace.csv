@@ -3,6 +3,6 @@ Nepenthes_gracilis,external_collapsed,^chr[0-9]+_dom$,N_gracilis,1
 Dionaea_muscipula,external_collapsed,^chr[0-9]+_sg[0-9]+_s[0-9]+$,Dio_muscipula,2
 Drosera_regia,external_collapsed,^chr[0-9]+_collapsed$,regia,3
 Drosera_binata,pass1,^chr[0-9]+_hap1$,binata,3
-Drosera_paradoxa,pass2,^chr[0-9]+_hap1$,paradoxa,3
+Drosera_paradoxa,pass2,^(chr1_hap2|chr2_hap1|chr[3-6]_hap1)$,paradoxa,3
 Drosera_scorpioides,pass2_hf,^chr[0-9]+_hap1$,scorpioides,3
 Drosera_capensis,external_collapsed,^chr[0-9]+_collapsed$,capensis,6

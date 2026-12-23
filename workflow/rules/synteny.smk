@@ -77,11 +77,19 @@ rule genespace_run:
     path2mcscanx is read from the loaded module (MCSCANX_HOME/mcscanx_root) and
     falls back to config['synteny']['path2mcscanx'] if the module does not
     export one -- the path moved between module versions (stretchApps/va8443a9
-    -> bookwormApps/vb1ca533), so do not hardcode it."""
+    -> bookwormApps/vb1ca533), so do not hardcode it.
+
+    The module is loaded by genespace_env.sh, as in scan_genespace_run (gene_scan.smk): a Slurm job's shell may
+    not have the module command. Slurm gives it a whole big-memory node, on the same nodes as that rule, because
+    GENESPACE's OrthoFinder forks up to nCores copies of its main process.
+
+    A new chr_regex needs a clean working directory: GENESPACE reuses wd/orthofinder whenever the genome NAMES
+    match, so the old chromosomes would stay in. scripts/launchers/launch_genespace_phasing.sh sees to that."""
     input:
         beds=expand("results/comparative/genespace/bed/{sp}.bed", sp=GENESPACE_SPECIES),
         peps=expand("results/comparative/genespace/peptide/{sp}.fa", sp=GENESPACE_SPECIES),
         script="workflow/scripts/comparative/run_genespace.R",
+        env="workflow/scripts/comparative/genespace_env.sh",
     output:
         riparian=directory("results/comparative/genespace/riparian"),
         results=directory("results/comparative/genespace/results"),
@@ -95,8 +103,10 @@ rule genespace_run:
         ploidy=",".join(str(int(genespace_df.loc[sp, "ploidy"])) for sp in GENESPACE_SPECIES),
     threads: 48
     resources:
-        mem_mb=200000,
+        mem_mb=900000,
         runtime=2880,
+        cpus_per_task=48,
+        slurm_extra="--time=2-00:00:00 --exclusive --exclude=hpc04,hpc07,hpc08,hpc09,hpc15",
     log:
         "logs/genespace/run.log",
     shell:
@@ -104,7 +114,10 @@ rule genespace_run:
         set -euo pipefail
         REPO_ROOT=$(pwd)
         LOG="$REPO_ROOT/{log}"; mkdir -p "$(dirname $LOG)"
-        module load genespace 2>/dev/null || {{ echo "cannot load genespace module" > "$LOG"; exit 1; }}
+        echo "=== genespace $(date) ===" > "$LOG"
+        if . "{input.env}" >> "$LOG" 2>&1; then :; else
+            echo "cannot load the genespace module (messages above)" >> "$LOG"; exit 1
+        fi
 
         MCX="{params.mcscanx}"
         if [ -z "$MCX" ]; then
@@ -112,7 +125,6 @@ rule genespace_run:
             [ -z "$MCX" ] && MCX=$(dirname "$(command -v MCScanX 2>/dev/null || echo /nonexistent)")
         fi
         [ -d "$MCX" ] || {{ echo "MCScanX path not found: '$MCX' -- set config synteny.path2mcscanx" >> "$LOG"; exit 1; }}
-        echo "=== genespace $(date) ===" > "$LOG"
         echo "wd=$REPO_ROOT/{params.wd}"  >> "$LOG"
         echo "mcscanx=$MCX"               >> "$LOG"
         echo "orthofinder=$(command -v orthofinder)" >> "$LOG"
@@ -122,4 +134,5 @@ rule genespace_run:
         PLOIDY="{params.ploidy}"
         echo "ref=$REF ids=$IDS ploidy=$PLOIDY" >> "$LOG"
         Rscript "{input.script}" "$REPO_ROOT/{params.wd}" "$MCX" {threads} "$REF" "$IDS" "$PLOIDY" >> "$LOG" 2>&1
+        grep -q "=== genespace complete ===" "$LOG" || {{ echo "GENESPACE did not complete: see $LOG" >&2; exit 1; }}
         """
