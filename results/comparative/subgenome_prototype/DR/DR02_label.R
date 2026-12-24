@@ -4,16 +4,28 @@
 #
 # 1 DELTA   per gene, from the small trees of DR02a. Negative = closer to
 #           Dionaea's A copy, positive = closer to its B copy
-# 2 TRACK   all measured genes of one ancestral chromosome (named after
-#           Nepenthes) on one Drosera chromosome, read in order
-# 3 CUT     every possible cut of a track is scored. The best one stays if it
-#           beats 95% of the best cuts in shuffled orders; each piece is then
-#           looked at again. At least 5 genes on either side
-# 4 LABEL   segment median below -0.05 = A, above +0.05 = B, else ambiguous.
-#           Fewer than 5 genes = unresolved
-# 5 BLOCK   a run of 3 or more neighbouring measured genes with the same
-#           ancestral chromosome and label. Blocks meet half-way, and every
-#           gene takes the label of the block it sits in
+# 2 STRETCH neighbouring measured genes that belong to one ancestral chromosome
+#           (named after Nepenthes). One or two genes from elsewhere do not
+#           interrupt it. Every stretch is read on its own
+# 3 CUT     every possible cut of a stretch is scored: how much does the share of
+#           genes above zero differ between its two sides? The best one stays if
+#           it beats 95% of the best cuts in shuffled orders; each piece is then
+#           looked at again. At least 10 genes on either side
+# 4 LABEL   median of the piece's own genes below -0.05 = A, above +0.05 = B.
+#           In between, or with fewer than 10 genes: no label
+# 5 BLOCK   pieces side by side with the same ancestral chromosome and label.
+#           Blocks meet half-way, and every gene takes the label of the block it
+#           sits in. In a block without a label the genes have none either
+#
+# WHY EACH STRETCH ON ITS OWN (changed on 24 December 2026)
+# Before, all stretches of one ancestral chromosome on one chromosome were read
+# as one row, and one median could decide for all of them. But two stretches of
+# the same ancestral chromosome can come from different subgenomes. Then the
+# bigger one decided for the smaller one, against the smaller one's own genes.
+# A stretch of under 10 genes (then: 5) or without a clear median also took a
+# neighbour's label. Now a label always comes from the block's own genes. And the
+# search for cuts compared mean Deltas; now it counts genes on either side of
+# zero, because a few genes far out on the wrong side move a mean (DR33).
 #
 # ZERO is the middle of the path between Dionaea's copies. Nepenthes checks it:
 # it left before A and B split, so its own median must be near 0.
@@ -26,8 +38,10 @@
 #      ../genespace/results/combBed.txt
 # HOW  the steps themselves are in DR/phasing_functions.R
 # OUT  DR/out/DR02_gene_delta.csv         every measured gene
-#      DR/out/DR02_segments.csv           every segment and its label
-#      DR/out/DR02_blocks.csv             every block and its borders
+#      DR/out/DR02_segments.csv           every segment (a stretch, or a piece of
+#                                         one between cuts) and its label
+#      DR/out/DR02_blocks.csv             every block with a label, its borders
+#      DR/out/DR02_blocks_without_label.csv   the others
 #      DR/out/DR02_propagated_blocks.csv  every labelled gene
 #      DR/out/DR02_propagated.csv         the same, under the name older scripts read
 # ============================================================================
@@ -58,25 +72,26 @@ cat(sprintf("  Nepenthes: median Delta %+.3f (+- %.3f, 2 SE), %d genes. Should b
 if (abs(median(NEP$delta)) > 0.10) stop("Nepenthes is far off centre: zero is not the A/B split. Nothing written.")
 pr(NEP %>% group_by(region) %>% summarise(genes=n(), median=sprintf("%+.2f", median(delta)), pm=sprintf("+- %.2f", pm(delta))))
 
-hr("2. TRACKS, CUTS AND SEGMENTS")
+hr("2. STRETCHES, CUTS AND SEGMENTS")
 G  <- find_segments(G)
 SS <- label_segments(G)
-k  <- nrow(distinct(G, genome, region, chr))
-cat(sprintf("  tracks: %d | cuts made: %d | segments: %d\n", k, nrow(SS)-k, nrow(SS)))
+st <- G %>% count(genome, region, chr, stretch, name="n"); k <- sum(st$n >= MINRUN)
+cat(sprintf("  stretches: %d, with %s of the %s measured genes | cuts made: %d | segments: %d\n", k, format(sum(st$n[st$n >= MINRUN]), big.mark=","), format(nrow(G), big.mark=","), nrow(SS)-nrow(st), sum(SS$n >= MINRUN)))
 
-hr("3. BLOCKS, AND A LABEL FOR EVERY GENE")
-BLK <- make_blocks(G, SS)
+hr("3. BLOCKS, AND A LABEL FOR EVERY GENE THAT CAN HAVE ONE")
+BL  <- make_blocks(G, SS, all=TRUE); BLK <- BL %>% filter(label != "none"); NOL <- BL %>% filter(label == "none")
+if (any(BLK$med_delta*ifelse(BLK$label == "A", -1, 1) < BAND - 1e-9)) stop("a block whose own genes do not say what its label says. Nothing written.")
 REP <- ALL %>% filter(rep) %>% select(-rep)
-PB  <- paint_genes(REP, BLK) %>% mutate(mid=mb*1e6)
-cat(sprintf("  blocks: %d (%d A, %d B), median %d measured genes each\n\n", nrow(BLK), sum(BLK$label=="A"), sum(BLK$label=="B"), as.integer(median(BLK$nvote))))
+PG  <- paint_genes(REP, BL) %>% mutate(mid=mb*1e6); PB <- PG %>% filter(label != "none")
+cat(sprintf("  blocks: %d (%d A, %d B), median %d measured genes each. In every one the block's own genes point to its label\n", nrow(BLK), sum(BLK$label=="A"), sum(BLK$label=="B"), as.integer(median(BLK$nvote))))
+cat(sprintf("  without a label: %d blocks (%d under %d genes, %d with a median inside +-%.2f), %.1f%% of all genes\n\n", nrow(NOL), sum(NOL$nvote < MINSEG), MINSEG, sum(NOL$nvote >= MINSEG), BAND, 100*mean(PG$label == "none")))
 sm <- function(d, nm) d %>% count(genome, name=nm)
-pr(sm(G, "measured") %>% left_join(sm(SS, "segments"), by="genome") %>%
-   left_join(SS %>% count(genome, label) %>% pivot_wider(names_from=label, values_from=n, values_fill=0L), by="genome") %>%
-   left_join(sm(REP, "all_genes"), by="genome") %>% left_join(sm(PB, "labelled"), by="genome") %>%
+pr(sm(G, "measured") %>% left_join(sm(BLK, "blocks"), by="genome") %>% left_join(sm(NOL, "no_label"), by="genome") %>%
+   left_join(sm(REP, "all_genes"), by="genome") %>% left_join(sm(PB, "labelled"), by="genome") %>% mutate(no_label=coalesce(no_label, 0L), pct_labelled=round(100*labelled/all_genes, 1)) %>%
    left_join(PB %>% group_by(genome) %>% summarise(pct_A=round(100*mean(label=="A"), 1)), by="genome") %>% mutate(genome=sub("Drosera_", "", genome)))
 
 write_csv(G %>% select(locus, genome, tip, gene, chr, mid, region, codons, dRA, dRB, dAB, delta_raw, delta, in_segment=segment), "DR/out/DR02_gene_delta.csv")
 write_csv(SS, "DR/out/DR02_segments.csv")
-write_csv(BLK, "DR/out/DR02_blocks.csv")
+write_csv(BLK, "DR/out/DR02_blocks.csv"); write_csv(NOL, "DR/out/DR02_blocks_without_label.csv")
 for (f in c("DR/out/DR02_propagated_blocks.csv", "DR/out/DR02_propagated.csv")) write_csv(PB %>% select(genome, gene, chr, mb, region, label, mid), f)
-cat("\n  written: DR02_gene_delta, DR02_segments, DR02_blocks, DR02_propagated_blocks (all in DR/out)\n")
+cat("\n  written: DR02_gene_delta, DR02_segments, DR02_blocks, DR02_blocks_without_label, DR02_propagated_blocks (all in DR/out)\n")

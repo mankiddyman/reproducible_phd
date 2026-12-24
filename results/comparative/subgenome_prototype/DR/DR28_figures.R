@@ -23,7 +23,8 @@
 # result is used only if the numbers say so.
 #
 # IN   DR/out/DR02_gene_delta.csv, DR02_segments.csv, DR02_blocks.csv,
-#      DR02_propagated_blocks.csv, pairwise_ks.csv, DR21c_2_shuffle.csv (from
+#      DR02_blocks_without_label.csv, DR02_propagated_blocks.csv,
+#      pairwise_ks.csv, DR21c_2_shuffle.csv (from
 #      DR21_copynumber.R, then DR21c_three_copy.R), DR/locus_meta.tsv,
 #      ../genespace/results/combBed.txt, DR/phasing_functions.R
 # OUT  DR/fig/paper/*.png, DR/out/DR28_cross_species.csv,
@@ -37,7 +38,7 @@ CA <- "#1D9E75"; CB <- "#D85A30"; GR <- "#A9A7A0"; INK <- "#262624"; SUB <- "#66
 CL <- c(A=CA, B=CB, ambiguous=GR, unresolved=GR)
 UNIT <- setNames(c("#C9665E","#F79A5B","#FFD27F","#A9DDA9","#86CFF2","#6C8EF5","#9466E0","#F2A7E8"), paste0("chr", c(2,3,4,5,6,7,9,10), "_dom"))
 rd <- function(f) read_csv(file.path("DR/out", f), show_col_types=FALSE)
-G <- rd("DR02_gene_delta.csv") %>% rename(segment=in_segment) %>% mutate(mb=mid/1e6); SS <- rd("DR02_segments.csv"); BLK <- rd("DR02_blocks.csv"); PB <- rd("DR02_propagated_blocks.csv")
+G <- rd("DR02_gene_delta.csv") %>% rename(segment=in_segment) %>% mutate(mb=mid/1e6); SS <- rd("DR02_segments.csv"); BLK <- rd("DR02_blocks.csv"); NOL <- rd("DR02_blocks_without_label.csv"); PB <- rd("DR02_propagated_blocks.csv")
 G$label <- SS$label[match(G$segment, SS$segment)]; ALL <- read_genes() %>% filter(rep) %>% select(-rep)
 nice <- function(g) sub("Drosera_", "D. ", g); fmt <- function(x) format(x, big.mark=",", trim=TRUE)
 dir.create("DR/fig/paper", showWarnings=FALSE, recursive=TRUE)
@@ -53,46 +54,44 @@ note <- function() if (nzchar(NOTE)) { page(); text(.995, .992, NOTE, adj=c(1,1)
 
 # ---------------------------------------------------------------------------- 1
 cat("figure 1: how a gene gets its label\n")
-cuts <- BLK %>% arrange(genome, chr, lo) %>% group_by(genome, chr) %>% mutate(l2=lead(label), r2=lead(region), n2=lead(nvote), blocks=n(), tracks=n_distinct(region)) %>% ungroup() %>% filter(region == r2, label != l2) %>% mutate(weaker=pmin(nvote, n2))
-clear <- cuts %>% filter(weaker >= 20, tracks >= 3) %>% arrange(genome != "Drosera_paradoxa", desc(blocks)); if (!nrow(clear)) clear <- cuts %>% arrange(genome != "Drosera_paradoxa", desc(weaker))
+cuts <- BLK %>% arrange(genome, chr, lo) %>% group_by(genome, chr) %>% mutate(l2=lead(label), r2=lead(region), n2=lead(nvote), touch=hi == lead(lo), blocks=n(), kinds=n_distinct(region)) %>% ungroup() %>% filter(region == r2, label != l2, touch) %>% mutate(weaker=pmin(nvote, n2))
+clear <- cuts %>% filter(weaker >= 20, kinds >= 3) %>% arrange(genome != "Drosera_paradoxa", desc(blocks)); if (!nrow(clear)) clear <- cuts %>% arrange(genome != "Drosera_paradoxa", desc(weaker))
 if (length(arg) >= 2) { SP <- arg[1]; CHR <- arg[2] } else if (nrow(clear)) { SP <- clear$genome[1]; CHR <- clear$chr[1] } else { z <- BLK %>% count(genome, chr) %>% arrange(genome != "Drosera_paradoxa", desc(n)); SP <- z$genome[1]; CHR <- z$chr[1] }
 cat(sprintf("  example: %s %s\n", SP, CHR)); z <- clear %>% filter(paste(genome, chr) != paste(SP, CHR)) %>% distinct(genome, chr) %>% head(6); if (nrow(z)) cat("  others with a clear cut:", paste(z$genome, z$chr, collapse=" | "), "\n")
-g <- G %>% filter(genome==SP, chr==CHR) %>% arrange(mid); b <- BLK %>% filter(genome==SP, chr==CHR) %>% arrange(lo); s <- SS %>% filter(genome==SP, chr==CHR); a <- ALL %>% filter(genome==SP, chr==CHR); END <- max(a$mb)*1.002
-b$hi <- pmin(b$hi, END); rows <- g %>% group_by(region) %>% summarise(first=min(mb)) %>% arrange(first) %>% pull(region); xt <- pretty(c(0, END), 6); xt <- xt[xt < END]; anc <- function(r) sub("chr(.*)_dom", "\\1", r)
-# The search for cuts on one track, repeated with the same shuffles that made the labels. One entry per piece looked at; rel = score of a cut
+g <- G %>% filter(genome==SP, chr==CHR) %>% arrange(mid) %>% mutate(st=sub("\\|[^|]*$", "", segment)) %>% group_by(st) %>% mutate(n_st=n()) %>% ungroup(); b <- bind_rows(BLK, NOL %>% mutate(across(any_of(c("genome","chr","region","label")), as.character))) %>% filter(genome==SP, chr==CHR) %>% arrange(lo); s <- SS %>% filter(genome==SP, chr==CHR); a <- ALL %>% filter(genome==SP, chr==CHR); END <- max(a$mb)*1.002
+b$hi <- pmin(b$hi, END); rows <- g %>% filter(n_st >= MINRUN) %>% group_by(region) %>% summarise(first=min(mb)) %>% arrange(first) %>% pull(region); xt <- pretty(c(0, END), 6); xt <- xt[xt < END]; anc <- function(r) sub("chr(.*)_dom", "\\1", r)
+# The search for cuts in one stretch, repeated with the same shuffles that made the labels. One entry per piece looked at; rel = score of a cut
 # at each point, as a multiple of the line it has to pass, so that a piece is cut exactly where its curve rises above 1
-trace <- function(v, off=0L, depth=0L) { n <- length(v); if (depth > 3 || n < 2*MINSEG) return(NULL); sc <- cut_scores(v); i <- which.max(sc); k <- i + MINSEG - 1L
-  nul <- vapply(seq_len(NPERM), function(j) max(cut_scores(sample(v))), 0); hit <- mean(nul >= sc[i]) <= .05; left <- if (hit) trace(v[1:k], off, depth+1L); right <- if (hit) trace(v[(k+1):n], off + k, depth+1L)
+trace <- function(v, off=0L, depth=0L) { n <- length(v); if (depth > 3 || n < 2*MINSEG) return(NULL); v <- sign(v); sc <- cut_scores(v); i <- which.max(sc); k <- i + MINSEG - 1L
+  nul <- vapply(seq_len(NPERM), function(j) max(cut_scores(sample(v))), 0); hit <- mean(nul >= sc[i] - 1e-9) <= .05; left <- if (hit) trace(v[1:k], off, depth+1L); right <- if (hit) trace(v[(k+1):n], off + k, depth+1L)
   c(list(list(at=off + MINSEG:(n-MINSEG), rel=sc/sort(nul, decreasing=TRUE)[ceiling(.05*NPERM)], depth=depth, hit=hit, cut=off + k, beat=100*mean(nul < sc[i]))), left, right) }
-TR <- lapply(rows, function(r) { z <- g %>% filter(region==r); set.seed(seed_of(paste(SP, r, CHR))); trace(z$delta) }); again <- any(vapply(TR, function(t) any(vapply(t, function(p) p$hit && p$depth > 0, NA)), NA))
+TR <- lapply(rows, function(r) { z <- g %>% filter(region==r); unlist(lapply(split(seq_len(nrow(z)), factor(z$st, unique(z$st))), function(i) { set.seed(seed_of(z$st[i[1]])); trace(z$delta[i], i[1] - 1L) }), recursive=FALSE, use.names=FALSE) }); ncut <- sum(vapply(TR, function(t) sum(vapply(t, function(p) p$hit, NA)), 0L)); again <- any(vapply(TR, function(t) any(vapply(t, function(p) p$hit && p$depth > 0, NA)), NA))
 nr <- length(rows); rh <- min(2.15, max(1.35, 8.6/nr)); if (nr*rh < 4.3) rh <- 4.3/nr  # everything below in inches from the top
 T1 <- 1.28; T2 <- 2.66; T3 <- T2 + nr*rh + .38; BOT <- T3 + .46; W1 <- 14.2; H1 <- BOT + 1.06; yy <- function(i) 1 - i/H1; L0 <- .078; L1 <- .690; R0 <- .752; R1 <- .994
 open_png("1_how_a_gene_gets_its_label.png", W1, H1); page()
 text(.008, yy(.10), sprintf("How a Drosera gene gets its A/B label: %s %s", nice(SP), CHR), adj=c(0,1), font=2, cex=1.45, col=INK)
-text(.008, yy(.44), sprintf("%s genes, %s of them measured (a \u0394 of their own)  |  %d tracks, %d segments, %d blocks", fmt(nrow(a)), fmt(nrow(g)), nr, nrow(s), nrow(b)), adj=c(0,1), cex=.95, col=SUB)
+text(.008, yy(.44), sprintf("%s genes, %s of them measured (a \u0394 of their own)  |  %d stretches, %d cut%s, %d blocks", fmt(nrow(a)), fmt(nrow(g)), n_distinct(g$st[g$n_st >= MINRUN]), ncut, if (ncut == 1) "" else "s", nrow(b)), adj=c(0,1), cex=.95, col=SUB)
 ft <- c("\u0394 of a gene: in a small tree of the gene and Dionaea's two copies, the point where its branch leaves the path between them (-1 = at the A copy, 0 = half-way, +1 = at the B copy).",
-        paste0("Track: all measured genes of one ancestral chromosome on this chromosome, in order.  Cut: the best point of a track, if it scores higher than the best points of 95% of 999 shuffled orders.  Then each piece is searched again", if (again) " (thin curves)" else "", "."),
-        "Label: segment median below -0.05 = A, above +0.05 = B, otherwise ambiguous.  Block: a run of at least 3 measured genes with the same ancestral chromosome and label.")
+        paste0("Stretch: neighbouring measured genes of one ancestral chromosome.  Cut: where the share of genes above zero changes most, if it beats the best points of 95% of 999 shuffled orders (", MINSEG, " genes or more per side); each piece is searched again", if (again) " (thin curves)" else "", "."),
+        sprintf("Label: median of the piece's own genes below -0.05 = A, above +0.05 = B; in between, or with fewer than %d genes, no label.  Block: pieces side by side with the same ancestral chromosome and label.", MINSEG))
 for (i in 1:3) text(.008, yy(BOT + .52 + (i-1)*.165), ft[i], adj=c(0,1), cex=.74, col=SUB)
 strip <- function(fill, lab, col) if (nrow(b)) { rect(b$lo, 0, b$hi, 1, col=fill, border="white", lwd=1.2); k <- b$hi-b$lo > END*.014; text(((b$lo+b$hi)/2)[k], .5, lab[k], col=rep_len(col, length(k))[k], font=2, cex=.92) }
 panel(L0, L1, yy(T1 + .40), yy(T1), c(0, END), 0:1); head_("1  Ancestral chromosomes along this one", "from synteny; the number is the Nepenthes chromosome. Colours as in the GENESPACE plot"); strip(UNIT[b$region], anc(b$region), on_(UNIT[b$region]))
-for (i in seq_along(rows)) { r <- rows[i]; y1 <- T2 + (i-1)*rh; z <- g %>% filter(region==r); q <- s %>% filter(region==r) %>% arrange(mb_lo); k <- b %>% filter(region==r); mid_ <- (head(z$mb, -1) + tail(z$mb, -1))/2; gap <- diff(match(z$gene, g$gene)) > MINBLOCK  # gap: other ancestral chromosomes lie between these two genes
-  tr <- TR[[i]]; hit <- Filter(function(p) p$hit, tr); if (length(hit) != nrow(q) - 1) cat(sprintf("  note: %s: %d cuts found again, %d in the labels\n", r, length(hit), nrow(q) - 1))
+for (i in seq_along(rows)) { r <- rows[i]; y1 <- T2 + (i-1)*rh; z <- g %>% filter(region==r); q <- s %>% filter(region==r) %>% arrange(mb_lo); k <- b %>% filter(region==r); mid_ <- (head(z$mb, -1) + tail(z$mb, -1))/2; nst <- n_distinct(z$st)
+  tr <- TR[[i]]; hit <- Filter(function(p) p$hit, tr); if (length(hit) != nrow(q) - nst) cat(sprintf("  note: %s: %d cuts found again, %d in the labels\n", r, length(hit), nrow(q) - nst))
   panel(L0, L1, yy(y1 + .60*rh), yy(y1), c(0, END), c(-1.42, 1.08))  # the genes
-  if (i == 1) head_("2  Tracks: one row per ancestral chromosome, read from left to right as one series", c("dots: \u0394 of single genes, in the colour of their segment's label  |  bars: segment medians  |  dashed: cuts",
-    "grey curve: the score of a cut at that point (how different the two sides would be). A peak above the 95% line is cut"))
-  gx(xt); gy(c(-1, 1)); rect(0, -.05, END, .05, col="#DEDCD6", border=NA); points(z$mb, z$delta, pch=19, cex=.45, col=adjustcolor(CL[z$label], .65)); segments(q$mb_lo, q$med_delta, q$mb_hi, q$med_delta, lwd=.9, col=CL[q$label]); w <- z %>% group_by(segment, part=cumsum(c(FALSE, gap))) %>% summarise(lo=min(mb), hi=max(mb)) %>% ungroup() %>% left_join(q %>% select(segment, med_delta, label), by="segment")
-  segments(w$lo, w$med_delta, w$hi, w$med_delta, lwd=4.2, lend=1, col=CL[w$label]); if (nrow(k)) rect(k$lo, -1.38, k$hi, -1.2, col=UNIT[r], border=NA)
+  if (i == 1) head_("2  One row per ancestral chromosome; every stretch is read on its own", c("dots: \u0394 of single genes, in the colour of their label (grey: none)  |  bars: medians, which give the label  |  dashed: cuts",
+    "grey curve: how much the share of genes above zero would differ between the two sides of a cut there. A peak above the 95% line is cut"))
+  gx(xt); gy(c(-1, 1)); rect(0, -.05, END, .05, col="#DEDCD6", border=NA); points(z$mb, z$delta, pch=19, cex=.45, col=adjustcolor(CL[z$label], .65)); w <- q %>% filter(n >= MINRUN); segments(w$mb_lo, w$med_delta, w$mb_hi, w$med_delta, lwd=4.2, lend=1, col=CL[w$label]); if (nrow(k)) rect(k$lo, -1.38, k$hi, -1.2, col=UNIT[r], border=NA)
   cx <- vapply(hit, function(p) mid_[p$cut], 0); if (length(cx)) segments(cx, par("usr")[3], cx, 1.06, lty=2, col=INK, lwd=1.3); ax(2, c(-1, 0, 1)); mtext("\u0394", 2, line=2.1, at=0, las=1, cex=.95, col=INK); mtext(paste("ancestral", anc(r)), 2, line=3.5, at=-.17, cex=.82, font=2, col=INK)
   ym <- max(1.3, 1.22*max(0, unlist(lapply(tr, `[[`, "rel")))); panel(L0, L1, yy(y1 + .90*rh), yy(y1 + .60*rh), c(0, END), c(0, ym)); gx(xt)  # the score of a cut, under the same positions
   if (is.null(tr)) { text(0, .5, sprintf("%d measured genes: too few to look for a cut", nrow(z)), adj=c(-.01, .5), cex=.74, col=SUB); segments(0, 0, END, 0, col=GR); next }
-  for (p in Filter(function(p) p$depth == 0 || p$hit, tr)) for (i_ in split(seq_along(p$at), cumsum(gap[p$at]))) { i_ <- i_[!gap[p$at[i_]]]; if (!length(i_)) next; x <- mid_[p$at[i_]]; v <- p$rel[i_]
-    if (p$depth == 0) polygon(c(x[1], x, x[length(x)]), c(0, v, 0), col="#E3E1DB", border=NA); lines(x, v, lwd=if (p$depth == 0) 1.8 else 1.1, col="#77756F") }
+  for (p in Filter(function(p) p$depth == 0 || p$hit, tr)) { x <- mid_[p$at]; v <- p$rel; if (p$depth == 0) polygon(c(x[1], x, x[length(x)]), c(0, v, 0), col="#E3E1DB", border=NA); lines(x, v, lwd=if (p$depth == 0) 1.8 else 1.1, col="#77756F") }
   segments(0, 1, END, 1, lty=3, col=INK); segments(0, 0, END, 0, col=GR); axis(2, 1, "95%", tick=FALSE, line=-.6, las=1, cex.axis=.74)
   for (p in hit) { x <- mid_[p$cut]; segments(x, max(p$rel), x, ym, lty=2, col=INK, lwd=1.3); points(x, max(p$rel), pch=19, cex=1.15, col=INK) }
   if (length(hit)) { say <- if (length(hit) == 1) paste0(sprintf("cut at %.1f Mb: beats ", cx), if (hit[[1]]$beat > 99.95) "all " else sprintf("%.1f%% of the ", hit[[1]]$beat), NPERM, " shuffled orders") else sprintf("%d cuts", length(hit)); w <- strwidth(say, cex=.78); lo <- min(mid_) - .012*END; hi <- max(mid_) + .012*END  # beside the curve, if there is room
     if (lo > w) text(lo, 1, say, adj=c(1, -.55), cex=.78, col=INK) else if (END - hi > w) text(hi, 1, say, adj=c(0, -.55), cex=.78, col=INK) } }
-panel(L0, L1, yy(BOT), yy(T3), c(0, END), 0:1); head_("3  Blocks: every gene in a block takes its label"); strip(CL[b$label], b$label, "white"); ax(1, xt); mtext("position on the chromosome (Mb)", 1, line=1.25, cex=.85, col=INK)
+panel(L0, L1, yy(BOT), yy(T3), c(0, END), 0:1); head_(if (any(b$label == "none")) "3  Blocks: every gene in a block takes its label; grey has none" else "3  Blocks: every gene in a block takes its label"); strip(ifelse(b$label %in% c("A","B"), CL[b$label], "#D8D6D0"), ifelse(b$label %in% c("A","B"), b$label, "\u2013"), "white"); ax(1, xt); mtext("position on the chromosome (Mb)", 1, line=1.25, cex=.85, col=INK)
 
 # 4: can a few genes stand for their block? They are left out of the block they are compared with
 V <- G %>% filter(label %in% c("A","B")) %>% arrange(genome, chr, mb) %>% mutate(ch=paste(genome, chr)); bk <- paste(BLK$genome, BLK$chr)
@@ -116,8 +115,8 @@ note(); invisible(dev.off()); cat("  k genes on their own, same label as the res
 # ---------------------------------------------------------------------------- 2
 cat("figure 2: every measured gene\n"); OR <- c("Drosera_regia","Drosera_binata","Drosera_paradoxa","Drosera_scorpioides","Drosera_capensis"); S5 <- SS %>% filter(n >= MINSEG)
 open_png("2_genes_and_segments.png", 13.4, 6.7); page()
-text(.01, .985, if (mean(!S5$label %in% c("A","B")) < .1) "Single genes overlap, segments do not" else "\u0394 of every measured gene, and of every segment", adj=c(0,1), font=2, cex=1.35, col=INK); text(.01, .942, "Top: \u0394 of every measured gene; dashed = middle of the genes on A and on B segments.  Bottom: one dot per segment, at the median \u0394 of its genes.", adj=c(0,1), cex=.9, col=SUB)
-text(.525, .508, "\u0394 of a gene   (-1 = at Dionaea's A copy, 0 = half-way, +1 = at its B copy)", cex=.9, col=INK); text(.525, .062, "median \u0394 of a segment   (dotted: \u00b10.05, no label in between)", cex=.9, col=INK); lx_ <- c(.40, .47, .54); for (i in 1:3) { points(lx_[i], .022, pch=21, bg=CL[c("A","B","ambiguous")[i]], col="white", cex=1.7); text(lx_[i] + .009, .022, c("A","B","ambiguous")[i], adj=0, cex=.88, col=INK) }
+text(.01, .985, if (mean(!S5$label %in% c("A","B")) < .1) "Single genes overlap, segments do not" else "\u0394 of every measured gene, and of every segment", adj=c(0,1), font=2, cex=1.35, col=INK); text(.01, .942, "Top: \u0394 of every measured gene; dashed = middle of the genes on A and on B segments.  Bottom: one dot per stretch, or piece of one between cuts, at the median \u0394 of its genes.", adj=c(0,1), cex=.9, col=SUB)
+text(.525, .508, "\u0394 of a gene   (-1 = at Dionaea's A copy, 0 = half-way, +1 = at its B copy)", cex=.9, col=INK); text(.525, .062, "median \u0394 of a segment   (dotted: \u00b10.05, no label in between)", cex=.9, col=INK); lx_ <- c(.40, .47, .54); for (i in 1:3) { points(lx_[i], .022, pch=21, bg=CL[c("A","B","ambiguous")[i]], col="white", cex=1.7); text(lx_[i] + .009, .022, c("A","B","no label")[i], adj=0, cex=.88, col=INK) }
 Q <- S5 %>% mutate(bin=floor(pmin(pmax(med_delta, -.599), .599)/.05) + .5) %>% arrange(genome, bin, med_delta) %>% group_by(genome, bin) %>% mutate(y=row_number()) %>% ungroup(); YM <- max(8, max(Q$y) + 1)
 W <- .182; for (j in 1:5) { sp <- OR[j]; x0 <- .058 + (j-1)*(W + .0065); x1 <- x0 + W - .012; d <- G %>% filter(genome==sp); h <- hist(d$delta, seq(-1, 1, .05), plot=FALSE)$counts; ym <- max(h)*1.06
   panel(x0, x1, .575, .845, c(-1.03, 1.03), c(0, ym)); gx(c(-1,-.5,0,.5,1)); gy(pretty(c(0, ym), 4)); rect(seq(-1, .95, .05), 0, seq(-.95, 1, .05), h, col="#8A8882", border="white", lwd=.6); for (l in c("A","B")) { m <- median(d$delta[d$label==l]); segments(m, 0, m, ym, lty=2, lwd=1.8, col=CL[l]) }
@@ -201,8 +200,8 @@ x0 <- .62; for (o in OS) { f <- FULL[[o]]; na <- if (o=="capensis") 6 else 4; nb
 note(); invisible(dev.off()); pr(fit %>% transmute(species=sp, loci, `copies left %`=round(copies_left), `kept all %`=round(kept_all, 1), `outside the box %`=round(outside, 1), shuffled=sprintf("%.1f to %.1f", shuffled_lo, shuffled_hi), p=signif(p, 2), `outside ABB's box %`=round(outside_if_mirrored, 1)))
 
 # ---------------------------------------------------------------------------- 5
-cat("figure 5: the edges of the blocks\n"); M <- G %>% arrange(genome, chr, mb); M$b <- NA_integer_; mc <- paste(M$genome, M$chr); for (c_ in unique(mc)) { j <- which(bk == c_); if (length(j)) { j <- j[order(BLK$lo[j])]; w <- mc == c_; M$b[w] <- j[findInterval(M$mb[w], BLK$lo[j])] } }
-M <- M %>% filter(!is.na(b), region == BLK$region[b]); D <- split(M$delta, M$b); o <- order(BLK$genome, BLK$chr, BLK$lo); l <- head(o, -1); r_ <- tail(o, -1); k <- bk[l] == bk[r_] & BLK$label[l] != BLK$label[r_]; E <- data.frame(l=l[k], r=r_[k]) %>% mutate(kind=ifelse(BLK$region[l] == BLK$region[r], "cut", "synteny"))
+cat("figure 5: the edges of the blocks\n"); M <- G %>% arrange(genome, chr, mb); M$b <- block_of(BLK, M$genome, M$chr, M$mb)
+M <- M %>% filter(!is.na(b), region == BLK$region[b]); D <- split(M$delta, M$b); o <- order(BLK$genome, BLK$chr, BLK$lo); l <- head(o, -1); r_ <- tail(o, -1); k <- bk[l] == bk[r_] & BLK$hi[l] == BLK$lo[r_] & BLK$label[l] != BLK$label[r_]; E <- data.frame(l=l[k], r=r_[k]) %>% mutate(kind=ifelse(BLK$region[l] == BLK$region[r], "cut", "synteny"))
 RE <- 40; prof <- bind_rows(lapply(seq_len(nrow(E)), function(i) { l <- rev(D[[as.character(E$l[i])]]); r <- D[[as.character(E$r[i])]]; if (BLK$label[E$l[i]] == "A") { A <- head(l, RE); B <- head(r, RE) } else { A <- head(r, RE); B <- head(l, RE) }  # both counted from the border outwards
   data.frame(e=i, kind=E$kind[i], side=rep(c("A","B"), c(length(A), length(B))), at=c(-seq_along(A), seq_along(B)), d=c(A, B)) }))
 line_ <- function(q) q %>% group_by(at) %>% summarise(m=mean(d), se=sd(d)/sqrt(n()), n=n()) %>% filter(n >= 5) %>% mutate(lo=m - 1.96*se, hi=m + 1.96*se); PR <- line_(prof); PK <- lapply(split(prof, prof$kind), line_); nk <- c(synteny=sum(E$kind=="synteny"), cut=sum(E$kind=="cut"))
