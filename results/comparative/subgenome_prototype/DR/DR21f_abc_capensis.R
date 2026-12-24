@@ -188,6 +188,7 @@ hr("3b. capensis COLLAPSED to one copy per twin set, then tests 3 and 4")
 TWL <- split(TWALL, TWALL$locus)
 CL <- capt %>% group_by(locus) %>% group_modify(function(d, key) {
   e <- TWL[[as.character(key$locus)]]
+  if (!is.null(e)) e <- e[e$a %in% d$tip & e$b %in% d$tip, ]   # a gene can sit at two loci and be measured at one of them
   cl <- seq_len(nrow(d)); names(cl) <- d$tip
   if (!is.null(e)) for (k in seq_len(nrow(e))) {
     x <- cl[[e$a[k]]]; y <- cl[[e$b[k]]]
