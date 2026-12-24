@@ -11,15 +11,15 @@
 # THE FIGURE (one row per species, in phylogenetic order)
 #   bars   observed: each measured gene placed at the median Δ of its segment
 #   lines  what the same genome would look like under each hypothesis:
-#          black  AAB, every segment at the A or the B level
-#          purple ABC, one segment in three at Δ = 0
+#          purple, solid  AAB, every segment at the A or the B level
+#          black, dashed  ABC, one segment in three at Δ = 0
 #   Each line is the same genome re-simulated 200 times (same segments, same
 #   gene counts, same gene-to-gene noise; segment levels fitted under each
 #   hypothesis), median per bin. The reader only has to compare the bars with
 #   two lines. The formal numbers (π0, likelihood ratio) are printed below and
 #   saved to the CSV, for the text.
-#   Colours: grey data, black AAB, purple ABC. Green and orange are kept for
-#   A and B, as in every other figure.
+#   Colours: blue data, purple AAB (supported), black dashed ABC (rejected).
+#   Green and orange are kept for A and B, as in every other figure.
 #   Title and subtitle are chosen from the numbers, so they cannot claim more
 #   than the data show.
 #
@@ -110,20 +110,20 @@ print(as.data.frame(WIDE %>% transmute(
   likelihood_ratio=paste0(big(ratio), "x ", ifelse(logLR < 0, "for AAB", "for ABC")))), row.names=FALSE)
 write_csv(SUM %>% left_join(PI, by="sp"), "DR/out/DR21h_no_C_summary.csv")
 
-# ---- figure: bars = observed, black line = AAB, purple line = ABC ----
+# ---- figure: blue bars = observed, purple line = AAB, black dashed line = ABC ----
 hr("FIGURE")
 INK <- "#2C2C2A"; INK2 <- "#5F5E5A"; INK3 <- "#888780"
-OBS_COL <- "#C9C7BF"                             # light, so both lines read on top of the bars
-AAB_COL <- "#2C2C2A"; ABC_COL <- "#7F77DD"; BAND <- "#F4F3EF"
+OBS_COL <- "#85B7EB"                             # light blue, so both lines read on top of the bars
+AAB_COL <- "#534AB7"; ABC_COL <- "#2C2C2A"
 NUM <- c("one","two","three","four","five","six","seven","eight")[length(ORD)]
 NUM <- if (is.na(NUM)) as.character(length(ORD)) else NUM
 SPN <- setNames(paste0("D. ", ORD), ORD)
 no_C <- all(WIDE$ci_high < 1/3, na.rm=TRUE) && all(WIDE$below_ABC)
 TITLE <- if (no_C) sprintf("No third subgenome in any of the %s genomes", NUM) else "Is there a third subgenome?"
 THIRD <- round(100*median(WIDE$central_med_ABC))
-SUBT <- paste0(sprintf("A third subgenome would sit at Δ = 0 and put about %d%% of each genome's genes in the shaded middle.", THIRD), "\n",
+SUBT <- paste0(sprintf("A third subgenome (ABC) would put about %d%% of each genome's genes within 0.1 of Δ = 0: the dashed peak.", THIRD), "\n",
                if (all(WIDE$inside_AAB) && all(WIDE$below_ABC))
-                 sprintf("In all %s genomes the bars follow the AAB line: the middle holds only what noise puts there.", NUM)
+                 sprintf("In all %s genomes the bars follow the purple AAB line instead: the middle holds only what noise puts there.", NUM)
                else "Compare the bars with the two lines.")
 CAP <- paste(strwrap(paste(
   "Bars: each measured gene placed at the median Δ of its synteny segment (bins of 0.04).",
@@ -132,18 +132,19 @@ CAP <- paste(strwrap(paste(
   width=160), collapse="\n")
 
 OBSp <- OBS %>% mutate(sp=factor(sp, ORD), pct=100*share)
-EXPp <- RIB %>% mutate(sp=factor(sp, ORD), scenario=factor(scenario, c("AAB", "ABC")), pct=100*med) %>%
+EXPp <- RIB %>% mutate(sp=factor(sp, ORD), scenario=factor(scenario, c("ABC", "AAB")), pct=100*med) %>%   # AAB drawn on top
   group_by(sp, scenario) %>%
   filter(row_number() >= min(which(pct >= 0.1)), row_number() <= max(which(pct >= 0.1))) %>%
   ungroup()                                      # drop the empty tails so the lines do not trace the axis
 TOPV <- max(OBSp$pct, EXPp$pct); YB <- pretty(c(0, TOPV), n=2); YB <- YB[YB <= TOPV]
 
 p <- ggplot() +
-  annotate("rect", xmin=-0.1, xmax=0.1, ymin=-Inf, ymax=Inf, fill=BAND) +
   geom_hline(yintercept=0, colour="#D3D1C7", linewidth=0.3) +
   geom_col(data=OBSp, aes(mid, pct), width=0.034, fill=OBS_COL) +
-  geom_line(data=EXPp, aes(mid, pct, colour=scenario), linewidth=0.85, lineend="round") +
+  geom_line(data=EXPp, aes(mid, pct, colour=scenario, linetype=scenario, linewidth=scenario)) +
   scale_colour_manual(values=c(AAB=AAB_COL, ABC=ABC_COL), guide="none") +
+  scale_linetype_manual(values=c(AAB="solid", ABC="22"), guide="none") +
+  scale_linewidth_manual(values=c(AAB=1.0, ABC=0.7), guide="none") +
   facet_grid(sp ~ ., switch="y", labeller=as_labeller(SPN)) +
   scale_x_continuous(breaks=c(-0.6, -0.3, 0, 0.3, 0.6)) +
   scale_y_continuous(breaks=YB, labels=function(b) paste0(b, "%")) +
@@ -158,16 +159,16 @@ p <- ggplot() +
         plot.margin=margin(4, 16, 4, 8))
 
 draw_key <- function() {
-  items <- list(list("bar",  OBS_COL, "observed"),
-                list("line", AAB_COL, "expected if AAB"),
-                list("line", ABC_COL, "expected if ABC (a third subgenome at Δ = 0)"))
+  items <- list(list("bar",  OBS_COL, "observed", 1, 0),
+                list("line", AAB_COL, "expected if AAB", 1, 2.8),
+                list("line", ABC_COL, "expected if ABC (a third subgenome at Δ = 0)", "22", 2.0))
   x <- unit(0.18, "in"); y <- unit(0.5, "npc")
   for (it in items) {
     if (it[[1]] == "bar") {
       grid.roundrect(x, y, width=unit(0.26, "in"), height=unit(0.13, "in"), r=unit(0.02, "in"),
                      just=c("left", "centre"), gp=gpar(fill=it[[2]], col=NA))
     } else {
-      grid.segments(x, y, x + unit(0.26, "in"), y, gp=gpar(col=it[[2]], lwd=2.4, lineend="round"))
+      grid.segments(x, y, x + unit(0.3, "in"), y, gp=gpar(col=it[[2]], lty=it[[4]], lwd=it[[5]], lineend="butt"))
     }
     tg <- textGrob(it[[3]], x + unit(0.34, "in"), y, just=c("left", "centre"), gp=gpar(fontsize=10, col=INK))
     grid.draw(tg); x <- x + unit(0.34, "in") + grobWidth(tg) + unit(0.38, "in")

@@ -1,26 +1,30 @@
 #!/usr/bin/env Rscript
 # ============================================================================
-# DR28 -- the five figures of the phasing, drawn from the current labels
+# DR28 -- the figures of the phasing, drawn from the current labels
 #
 #   1_how_a_gene_gets_its_label  one chromosome, step by step; and how much
 #                                hangs on the two size limits
 #   2_genes_and_segments         Delta of every measured gene, every segment
 #   3_other_species_agree        the independent check, by species pair
-#   4_three_copies               what loci with three copies read
+#   4_three_copies               what loci with three copies read. D. capensis
+#                                doubled again: each recent pair counts once
 #   5_edges                      Delta on either side of a block border
+#   S3_why_B_scores_better       the distances behind figure 3
+#   S5_edges_by_kind             figure 5, borders from synteny and cuts apart
 #
 #   Rscript DR/DR28_figures.R [species chromosome]     (for figure 1)
-#   Without arguments: D. paradoxa chr4_hap1 if it has a cut, else the paradoxa
-#   chromosome with a cut and the most blocks.
+#   Without arguments: a chromosome with a clear cut, both blocks beside it
+#   with 20 measured genes or more. D. paradoxa if it has one.
 #
-# Green and orange are A and B, nothing else. A title that states a result is
-# used only if the numbers say so.
+# Green and orange are A and B. Only the ancestral chromosomes have colours of
+# their own: those of the GENESPACE riparian plot. A title that states a
+# result is used only if the numbers say so.
 #
 # IN   DR/out/DR02_gene_delta.csv, DR02_segments.csv, DR02_blocks.csv,
 #      DR02_propagated_blocks.csv, pairwise_ks.csv, DR21c_2_shuffle.csv (from
 #      DR21_copynumber.R, then DR21c_three_copy.R), DR/locus_meta.tsv,
 #      ../genespace/results/combBed.txt, DR/phasing_functions.R
-# OUT  DR/fig/paper/*.png, DR/out/DR28_cross_species.csv
+# OUT  DR/fig/paper/*.png, DR/out/DR28_cross_species.csv, DR28_capensis.csv
 # ============================================================================
 .p <- grep("micromamba_envs/smk", .libPaths(), value=TRUE); if (length(.p)) .libPaths(.p)
 suppressPackageStartupMessages({ library(dplyr); library(readr); library(tidyr) })
@@ -28,7 +32,7 @@ options(dplyr.summarise.inform=FALSE); setwd(Sys.getenv("SUBG_BASE", getwd())); 
 arg <- commandArgs(TRUE); NOTE <- Sys.getenv("FIG_NOTE")                      # FIG_NOTE: printed on the figures when they are not real data
 CA <- "#1D9E75"; CB <- "#D85A30"; GR <- "#A9A7A0"; INK <- "#262624"; SUB <- "#66645F"; GRID <- "#E9E8E4"; VIO <- "#5B4DB2"
 CL <- c(A=CA, B=CB, ambiguous=GR, unresolved=GR)
-UNIT <- setNames(c("#8C5A4A","#D9A5C9","#E8C55A","#B9B6AE","#8CC4E8","#5C86D6","#8E63C7","#C6487E"), paste0("chr", c(2,3,4,5,6,7,9,10), "_dom"))
+UNIT <- setNames(c("#C9665E","#F79A5B","#FFD27F","#A9DDA9","#86CFF2","#6C8EF5","#9466E0","#F2A7E8"), paste0("chr", c(2,3,4,5,6,7,9,10), "_dom"))
 rd <- function(f) read_csv(file.path("DR/out", f), show_col_types=FALSE)
 G <- rd("DR02_gene_delta.csv") %>% rename(segment=in_segment) %>% mutate(mb=mid/1e6); SS <- rd("DR02_segments.csv"); BLK <- rd("DR02_blocks.csv"); PB <- rd("DR02_propagated_blocks.csv")
 G$label <- SS$label[match(G$segment, SS$segment)]; ALL <- read_genes() %>% filter(rep) %>% select(-rep)
@@ -46,12 +50,11 @@ note <- function() if (nzchar(NOTE)) { page(); text(.995, .992, NOTE, adj=c(1,1)
 
 # ---------------------------------------------------------------------------- 1
 cat("figure 1: how a gene gets its label\n")
-tk <- G %>% group_by(genome, region, chr) %>% summarise(n=n(), cuts=n_distinct(segment)-1L, labs=n_distinct(label[label %in% c("A","B")])) %>% ungroup()
-cand <- tk %>% group_by(genome, chr) %>% summarise(tracks=n(), cut=any(cuts > 0 & labs > 1)) %>% left_join(BLK %>% count(genome, chr, name="blocks"), by=c("genome","chr"))
-if (length(arg) >= 2) { SP <- arg[1]; CHR <- arg[2] } else {
-  z <- cand %>% filter(genome=="Drosera_paradoxa", cut) %>% arrange(chr != "chr4_hap1", desc(blocks)); if (!nrow(z)) z <- cand %>% filter(cut) %>% arrange(desc(blocks)); if (!nrow(z)) z <- cand %>% arrange(desc(blocks))
-  SP <- z$genome[1]; CHR <- z$chr[1] }
-cat(sprintf("  example: %s %s\n", SP, CHR))
+tk <- G %>% group_by(genome, region, chr) %>% summarise(n=n(), ncut=n_distinct(segment)-1L, labs=n_distinct(label[label %in% c("A","B")])) %>% ungroup()
+cuts <- BLK %>% arrange(genome, chr, lo) %>% group_by(genome, chr) %>% mutate(l2=lead(label), r2=lead(region), n2=lead(nvote), blocks=n(), tracks=n_distinct(region)) %>% ungroup() %>% filter(region == r2, label != l2) %>% mutate(weaker=pmin(nvote, n2))
+clear <- cuts %>% filter(weaker >= 20, tracks >= 3) %>% arrange(genome != "Drosera_paradoxa", desc(blocks)); if (!nrow(clear)) clear <- cuts %>% arrange(genome != "Drosera_paradoxa", desc(weaker))
+if (length(arg) >= 2) { SP <- arg[1]; CHR <- arg[2] } else if (nrow(clear)) { SP <- clear$genome[1]; CHR <- clear$chr[1] } else { z <- BLK %>% count(genome, chr) %>% arrange(genome != "Drosera_paradoxa", desc(n)); SP <- z$genome[1]; CHR <- z$chr[1] }
+cat(sprintf("  example: %s %s\n", SP, CHR)); z <- clear %>% filter(paste(genome, chr) != paste(SP, CHR)) %>% distinct(genome, chr) %>% head(6); if (nrow(z)) cat("  others with a clear cut:", paste(z$genome, z$chr, collapse=" | "), "\n")
 g <- G %>% filter(genome==SP, chr==CHR); b <- BLK %>% filter(genome==SP, chr==CHR) %>% arrange(lo); s <- SS %>% filter(genome==SP, chr==CHR); a <- ALL %>% filter(genome==SP, chr==CHR); END <- max(a$mb)*1.002
 b$hi <- pmin(b$hi, END); rows <- g %>% group_by(region) %>% summarise(first=min(mb)) %>% arrange(first) %>% pull(region); xt <- pretty(c(0, END), 6); xt <- xt[xt < END]
 open_png("1_how_a_gene_gets_its_label.png", 17.8, 13.1); L0 <- .068; L1 <- .682; R0 <- .727; R1 <- .994
@@ -63,7 +66,7 @@ ft <- c("How a label is made.  (1) \u0394 of a gene, at loci where Dionaea kept 
         "(4) Label: segment median below -0.05 = A, above +0.05 = B, otherwise ambiguous.  (5) Block: a run of at least 3 measured genes with the same ancestral chromosome and label. Every gene takes the label of the block it sits in.")
 for (i in 1:3) text(.008, .0385 - (i-1)*.0125, ft[i], adj=c(0,1), cex=.78, col=SUB)
 strip <- function(fill, lab, col, h=c(0,1)) if (nrow(b)) { rect(b$lo, h[1], b$hi, h[2], col=fill, border="white", lwd=1.2); w <- b$hi-b$lo; k <- w > END*.012; text(((b$lo+b$hi)/2)[k], mean(h), lab[k], col=rep_len(col, length(k))[k], font=2, cex=.92) }
-panel(L0, L1, .876, .905, c(0, END), 0:1); head_("1  Ancestral chromosomes along this one", "from synteny; the number is the Nepenthes chromosome, and one of them can sit in several places"); strip(UNIT[b$region], sub("chr(.*)_dom", "\\1", b$region), on_(UNIT[b$region]))
+panel(L0, L1, .876, .905, c(0, END), 0:1); head_("1  Ancestral chromosomes along this one", "from synteny; the number is the Nepenthes chromosome, and one of them can sit in several places. Colours as in the GENESPACE plot"); strip(UNIT[b$region], sub("chr(.*)_dom", "\\1", b$region), on_(UNIT[b$region]))
 Y0 <- .386; Y1 <- .830; rh <- (Y1-Y0)/length(rows)
 for (i in seq_along(rows)) { r <- rows[i]; y1 <- Y1 - (i-1)*rh; panel(L0, L1, y1 - rh*.93, y1, c(0, END), c(-1.42, 1.08))
   if (i == 1) head_("2  Tracks: one row per ancestral chromosome, read from left to right as one series", "dot = \u0394 of one gene, coloured by the label of its segment  |  bar = segment median  |  dashed = cut  |  coloured line = where this ancestral chromosome sits")
@@ -73,10 +76,14 @@ for (i in seq_along(rows)) { r <- rows[i]; y1 <- Y1 - (i-1)*rh; panel(L0, L1, y1
   ax(2, c(-1, 0, 1)); mtext(r, 2, line=2.1, las=1, cex=.82, col=INK, adj=1, at=0) }
 page(); text(.008, (Y0+Y1)/2, "\u0394", cex=1.15, col=INK)
 panel(L0, L1, .318, .354, c(0, END), 0:1); head_("3  Blocks: every gene in a block takes its label"); strip(CL[b$label], b$label, "white"); ax(1, xt); mtext("position on the chromosome (Mb)", 1, line=1.25, cex=.85, col=INK)
-t4 <- tk %>% filter(genome==SP, chr==CHR) %>% arrange(desc(cuts > 0 & labs > 1), desc(n)) %>% slice(1); z <- g %>% filter(region==t4$region) %>% arrange(mb); v <- z$delta; n <- length(v); sc <- cut_scores(v); k <- MINSEG:(n-MINSEG); px <- (z$mb[k] + z$mb[k+1])/2
+t4 <- tk %>% filter(genome==SP, chr==CHR) %>% arrange(desc(region %in% (cuts %>% filter(genome==SP, chr==CHR) %>% arrange(desc(weaker)) %>% pull(region) %>% head(1))), desc(ncut > 0 & labs > 1), desc(n)) %>% slice(1); z <- g %>% filter(region==t4$region) %>% arrange(mb); v <- z$delta; n <- length(v); sc <- cut_scores(v); k <- MINSEG:(n-MINSEG); px <- (z$mb[k] + z$mb[k+1])/2
 set.seed(1); nul <- replicate(NPERM, max(cut_scores(sample(v)))); q95 <- quantile(nul, .95); i <- which.max(sc); beat <- 100*mean(nul < sc[i]); yl <- c(0, max(sc, q95)*1.22); xl <- range(px) + c(-.03, .03)*diff(range(px))
 panel(L0, L1, .083, .219, xl, yl); head_(sprintf("4  How a cut is chosen, on the %s track (%d genes)", t4$region, n), c("height = how different the two sides are if the track is cut here: the difference between their mean \u0394, weighted by how many genes they hold (at least 5 on each side).", "The best cut stays only if it beats 95% of the best cuts in shuffled orders."))
-gx(pretty(xl)); gy(pretty(yl, 4)); lines(px, sc, col=VIO, lwd=2); segments(xl[1], q95, xl[2], q95, lty=2, col=SUB); text(xl[2], q95, "95% of the shuffled orders stay below this line", adj=c(1.01, -.5), cex=.8, col=SUB)
+gx(pretty(xl)); gy(pretty(yl, 4)); lines(px, sc, col=VIO, lwd=2); segments(xl[1], q95, xl[2], q95, lty=2, col=SUB)
+say <- "95% of the shuffled orders stay below this line"; tw <- strwidth(say, cex=.8)*1.03; lb <- if (px[i] > mean(xl)) px[i] - c(.36, 0)*diff(xl) else px[i] + c(0, .36)*diff(xl)      # these words go where the curve and the other label are not
+spot <- expand.grid(x=seq(xl[2] - tw, xl[1], length.out=15), up=c(TRUE, FALSE)); spot$free <- mapply(function(x, up) { if (length(px) < 3 || up && sc[i] < q95 + .16*yl[2] && lb[1] < x + tw && lb[2] > x) return(0)
+  y <- suppressWarnings(approx(px, sc, seq(x, x + tw, length.out=40), rule=2)$y); w <- if (up) c(q95, q95 + .1*yl[2]) else c(q95 - .1*yl[2], q95); min(.04*yl[2], pmax(y - w[2], w[1] - y, 0)) }, spot$x, spot$up)
+spot <- spot[which.max(spot$free), ]; text(spot$x, q95, say, adj=c(0, if (spot$up) -.5 else 1.5), cex=.8, col=SUB)
 points(px[i], sc[i], pch=19, cex=1.4, col=VIO); text(px[i], sc[i], sprintf("best cut, %.1f Mb: beats %.1f%% of the shuffled orders", px[i], beat), adj=c(if (px[i] > mean(xl)) 1.03 else -.03, -.9), cex=.86, col=VIO)
 ax(1, pretty(xl)[pretty(xl) >= xl[1] & pretty(xl) <= xl[2]]); ax(2, pretty(yl, 4)); mtext("position of the cut (Mb)", 1, line=1.4, cex=.85, col=INK); mtext("score", 2, line=3.2, cex=.85, col=INK)
 
@@ -91,7 +98,7 @@ set.seed(2); P5 <- bind_rows(lapply(split(W5, W5$k), function(w) { q <- quantile
 k95 <- P5$k[round(P5$pct) >= 95][1]; kt <- c(1,3,10,30,100,300); lx <- c(.75, 400)
 panel(R0, R1, .722, .905, lx, c(min(60, floor(min(P5$lo)/10)*10) - 11, 104), "x"); head_(if (is.na(k95)) "5  How many genes does a label need?" else "5  One gene is a guess, a stretch is not", c("k neighbouring genes on their own, against what the rest of their block says", if (!is.na(k95)) sprintf("dotted: 95%% agreement is reached at k = %d", k95) else "(bars: 95% interval)"))
 gx(kt); gy(seq(50, 100, 10)); segments(lx[1], 95, lx[2], 95, lty=2, col=GR); if (!is.na(k95)) segments(k95, par("usr")[3], k95, 104, lty=3, col=SUB); arrows(P5$k, P5$lo, P5$k, P5$hi, length=0, lwd=2.4, col=adjustcolor(INK, .3)); lines(P5$k, P5$pct, lwd=2, col=INK); points(P5$k, P5$pct, pch=19, col=INK)
-j <- P5$k %in% c(1,2,3,5,10,15,25,50,100); text(P5$k[j], P5$pct[j], sprintf("%.0f", P5$pct[j]), pos=ifelse(P5$pct[j] > 97, 1, 3), offset=.65, cex=.76, col=INK); j <- P5$k %in% c(1,3,5,10,25,50,100); text(P5$k[j], par("usr")[3], P5$blocks[j], pos=3, offset=.2, cex=.68, col=SUB); text(lx[1], par("usr")[3], "blocks long enough for this k:", adj=c(-.02, -2.3), cex=.68, col=SUB)
+j <- P5$k %in% c(1,2,3,5,10,15,25,50,100); text(P5$k[j]*ifelse(P5$k[j] %in% k95, .86, 1), P5$pct[j], sprintf("%.0f", P5$pct[j]), pos=ifelse(P5$pct[j] > 97, 1, 3), offset=.65, cex=.76, col=INK); j <- P5$k %in% c(1,3,5,10,25,50,100); text(P5$k[j], par("usr")[3], P5$blocks[j], pos=3, offset=.2, cex=.68, col=SUB); text(lx[1], par("usr")[3], "blocks long enough for this k:", adj=c(-.02, -2.3), cex=.68, col=SUB)
 ax(1, kt); ax(2, seq(60, 100, 10)); mtext("k, measured genes", 1, line=1.4, cex=.85, col=INK); mtext("same label as the rest (%)", 2, line=2.3, cex=.85, col=INK)
 br <- 10^seq(log10(2.6), log10(max(BLK$nvote)*1.05), length.out=17); h <- hist(BLK$nvote, br, plot=FALSE)$counts
 panel(R0, R1, .520, .640, lx, c(0, max(h)*1.1), "x"); head_("6  Block sizes", sprintf("%d blocks in five species; half of them have %d measured genes or more", nrow(BLK), as.integer(median(BLK$nvote)))); gx(kt); gy(pretty(c(0, h), 3)); rect(head(br, -1), 0, tail(br, -1), h, col="#8F88C9", border="white")
@@ -122,7 +129,7 @@ text(.525, .508, "\u0394 of a gene   (-1 = at Dionaea's A copy, 0 = half-way, +1
 Q <- S5 %>% mutate(bin=floor(pmin(pmax(med_delta, -.599), .599)/.05) + .5) %>% arrange(genome, bin, med_delta) %>% group_by(genome, bin) %>% mutate(y=row_number()) %>% ungroup(); YM <- max(8, max(Q$y) + 1)
 W <- .182; for (j in 1:5) { sp <- OR[j]; x0 <- .058 + (j-1)*(W + .0065); x1 <- x0 + W - .012; d <- G %>% filter(genome==sp); h <- hist(d$delta, seq(-1, 1, .05), plot=FALSE)$counts; ym <- max(h)*1.06
   panel(x0, x1, .575, .845, c(-1.03, 1.03), c(0, ym)); gx(c(-1,-.5,0,.5,1)); gy(pretty(c(0, ym), 4)); rect(seq(-1, .95, .05), 0, seq(-.95, 1, .05), h, col="#8A8882", border="white", lwd=.6); for (l in c("A","B")) { m <- median(d$delta[d$label==l]); segments(m, 0, m, ym, lty=2, lwd=1.8, col=CL[l]) }
-  mtext(nice(sp), 3, line=1.0, font=4, cex=.88, col=INK); mtext(sprintf("%s genes", fmt(nrow(d))), 3, line=.1, cex=.74, col=SUB); ax(1, c(-1,-.5,0,.5,1), c("-1","-0.5","0","0.5","1"), -.85); ax(2, pretty(c(0, ym), 4), line=-.75); if (j == 1) mtext("genes", 2, line=2.2, cex=.85, col=INK)
+  mtext(nice(sp), 3, line=1.0, font=4, cex=.88, col=INK); q <- d %>% filter(label %in% c("A","B")); mtext(sprintf("%s genes, %.0f%% on their segment's side", fmt(nrow(d)), 100*mean((q$delta < 0) == (q$label == "A"))), 3, line=.1, cex=.74, col=SUB); ax(1, c(-1,-.5,0,.5,1), c("-1","-0.5","0","0.5","1"), -.85); ax(2, pretty(c(0, ym), 4), line=-.75); if (j == 1) mtext("genes", 2, line=2.2, cex=.85, col=INK)
   q <- Q %>% filter(genome==sp); ym <- YM
   panel(x0, x1, .125, .405, c(-.63, .63), c(0, ym)); gx(c(-.6,-.3,0,.3,.6)); segments(c(-.05,.05), 0, c(-.05,.05), ym, lty=3, col=SUB); points(q$bin*.05, q$y - .4, pch=21, cex=1.3, bg=CL[q$label], col="white", lwd=.7); segments(-.63, 0, .63, 0, col=GR)
   mtext(sprintf("%d segments", nrow(q)), 3, line=.1, cex=.74, col=SUB); ax(1, c(-.6,-.3,0,.3,.6), c("-0.6","-0.3","0","0.3","0.6"), -.85) }
@@ -146,30 +153,68 @@ ax(1, seq(40, 100, 10), paste0(seq(40, 100, 10), "%"), -.6); mtext("comparisons 
 page(); points(c(.38,.52,.66), rep(.022, 3), pch=c(19,15,4), cex=c(1.4,1.3,.9), lwd=1.5, col=c(CA, CB, GR)); text(c(.395,.535,.675), .022, c("A copies","B copies","labels shuffled"), adj=0, cex=.86, col=INK)
 note(); invisible(dev.off()); pr(P %>% filter(sp1=="all") %>% transmute(copy, tests, same_label_closer_pct=round(pct, 1), shuffled=round(shuffled, 1)))
 
+# --------------------------------------------------------------------------- S3
+cat("figure S3: why does B score better than A?\n"); C4 <- c("binata","paradoxa","scorpioides","capensis"); Y <- X %>% filter(sp1 %in% C4, sp2 %in% C4); NEAR <- .85      # between the split of the species (0.55) and that of A and A' (1.1)
+kd <- KS %>% filter(!is.na(dS), dS >= 0, dS < 5, codons >= 100); dd <- c(setNames(kd$dS, paste(kd$anchor, kd$seq1, kd$seq2)), setNames(kd$dS, paste(kd$anchor, kd$seq2, kd$seq1)))
+far <- Y %>% group_by(copy) %>% summarise(n=n(), far=100*mean(same > NEAR), hump=median(same[same <= NEAR])); fa <- far[far$copy=="A", ]; fb <- far[far$copy=="B", ]
+LA <- LOC %>% inner_join(PB %>% filter(label=="A") %>% select(genome, gene), by=c("genome","gene")) %>% select(locus, genome, tip)                                    # where the first A copy is a far one: is there a second, and is that the near one?
+W2 <- Y %>% filter(copy=="A", same > NEAR) %>% transmute(locus, g1=paste0("Drosera_", sp1), g2=paste0("Drosera_", sp2)) %>% inner_join(LA %>% distinct(locus, genome, .keep_all=TRUE) %>% rename(g1=genome, a=tip), by=c("locus","g1")) %>%
+  inner_join(LA %>% rename(g2=genome), by=c("locus","g2"), relationship="many-to-many") %>% group_by(locus, g1, g2) %>% mutate(d=unname(dd[paste(locus, a, tip)]), tw=unname(dd[paste(locus, tip[1], tip)]), first=row_number() == 1) %>% filter(!is.na(d), first | (!is.na(tw) & tw > .4)) %>% summarise(k=n(), near=min(d)) %>% ungroup() %>% filter(k > 1)     # .4: not a recent twin of the first
+two <- fa$far - fb$far > 10; hb <- seq(0, 2.4, .1); hc <- function(v) 100*hist(pmin(v, 2.39), hb, plot=FALSE)$counts/length(v); ym <- max(hc(Y$same[Y$copy=="A"]), hc(Y$same[Y$copy=="B"]))*1.12
+open_png("S3_why_B_scores_better.png", 10.6, 5.1); page(); text(.012, .982, if (two) "B has one partner in another species, A has two" else "Distances between copies with the same label", adj=c(0,1), font=2, cex=1.35, col=INK)
+text(.012, .924, "The A and the B comparisons of figure 3, four core species: how far apart are two copies with the same label?  Grey line: an A against a B copy.", adj=c(0,1), cex=.82, col=SUB)
+for (j in 1:2) { l <- c("A","B")[j]; f <- far[far$copy==l, ]; v <- Y$same[Y$copy==l]; x0 <- .075 + (j-1)*.475; panel(x0, x0 + .435, .135, .775, c(0, 2.4), c(0, ym))
+  head_(sprintf("%s copy against %s copy (%s)", l, l, fmt(f$n)), sprintf("beyond the dotted line: %.0f%%%s", f$far, if (l=="A" && two) ", an A set against the other A (A')" else "")); gx(seq(0, 2.4, .4)); gy(pretty(c(0, ym), 5))
+  rect(head(hb, -1), 0, tail(hb, -1), hc(v), col=CL[l], border="white", lwd=.8); o <- hc(Y$other[Y$copy==l]); lines(rep(hb, each=2), c(0, rep(o, each=2), 0), col=GR, lwd=2.2); segments(NEAR, 0, NEAR, ym, lty=3, col=INK, lwd=1.4)
+  ax(1, seq(0, 2.4, .4), c(seq(0, 2, .4), "2.4+")); if (j == 1) { ax(2, pretty(c(0, ym), 5), paste0(pretty(c(0, ym), 5), "%")); mtext("comparisons", 2, line=2.7, cex=.9, col=INK) }; mtext("distance between the two copies (dS)", 1, line=1.35, cex=.85, col=INK) }
+note(); invisible(dev.off())
+cat(sprintf("  far apart (dS over %.2f): A against A %.0f%%, B against B %.0f%%  |  the near ones sit at dS %.2f (A) and %.2f (B)\n", NEAR, fa$far, fb$far, fa$hump, fb$hump))
+cat(sprintf("  A against a far A, and the other species has a second A copy: at %.0f%% of %d the second one is the near one\n", 100*mean(W2$near <= NEAR), nrow(W2)))
+
 # ---------------------------------------------------------------------------- 4
-cat("figure 4: loci with three copies\n"); T3 <- rd("DR21c_2_shuffle.csv") %>% filter(k==3); OS <- c("regia","binata","paradoxa","scorpioides","capensis"); LV <- c("AAA","AAB","ABB","BBB"); big <- T3 %>% filter(comp=="AAB", panel %in% OS[1:4])
+cat("figure 4: loci with three copies\n"); T3 <- rd("DR21c_2_shuffle.csv") %>% filter(k==3) %>% mutate(panel=as.character(panel), comp=as.character(comp)); OS <- c("regia","binata","paradoxa","scorpioides","capensis"); LV <- c("AAA","AAB","ABB","BBB"); big <- T3 %>% filter(comp=="AAB", panel %in% OS[1:4])
+# capensis doubled once more, recently. Copies closer to each other than the dip between the recent and the old hump of dS inside its genome count as one
+L6 <- LOC %>% filter(genome=="Drosera_capensis") %>% distinct(locus, tip, .keep_all=TRUE) %>% select(locus, tip, gene) %>% inner_join(PB %>% filter(genome=="Drosera_capensis") %>% transmute(gene, label, u=paste(region, chr, label)), by="gene") %>% group_by(locus) %>% mutate(i=row_number(), n=n()) %>% ungroup()
+P6 <- L6 %>% inner_join(L6, by="locus", suffix=c("","2"), relationship="many-to-many") %>% filter(i < i2) %>% mutate(d=unname(dd[paste(locus, tip, tip2)])); lg <- log10(P6$d[!is.na(P6$d) & P6$d > .01]); de <- density(lg, adjust=.8)
+hump <- function(lo, hi) { w <- which(de$x >= log10(lo) & de$x <= log10(hi)); w[which.max(de$y[w])] }; w <- hump(.03, .25):hump(.5, 2); DIP <- round(10^de$x[w[which.min(de$y[w])]], 2)
+sets <- function(tw) { e <- split(P6[c("i","i2","d")], P6$locus); z <- L6 %>% filter(n >= 3); bind_rows(lapply(split(z, z$locus), function(q) { k <- e[[q$locus[1]]]; if (anyNA(k$d)) return(data.frame(locus=q$locus[1], set=0L, label=NA_character_, u=NA_character_, clash=FALSE))
+  cl <- seq_len(nrow(q)); for (r in which(k$d < tw)) cl[cl == cl[k$i2[r]]] <- cl[k$i[r]]; data.frame(locus=q$locus, set=cl, label=q$label, u=q$u) %>% group_by(locus, set) %>% summarise(clash=n_distinct(label) > 1, label=label[1], u=u[1]) %>% ungroup() })) %>% group_by(locus) %>% mutate(k=n(), clash=any(clash)) %>% ungroup() }
+UL <- PB %>% filter(genome=="Drosera_capensis") %>% distinct(region, chr, label) %>% mutate(u=paste(region, chr, label)); comp3 <- function(lab, M) rev(tabulate(rowSums(matrix(lab[M] == "A", ncol=ncol(M))) + 1, ncol(M) + 1))     # AAA first
+read3 <- function(tw) { q <- sets(tw); g <- q %>% filter(set > 0, k == 3, !clash); M <- matrix(match(g$u, UL$u), ncol=3, byrow=TRUE); obs <- comp3(UL$label, M); set.seed(4); PM <- t(replicate(2000, comp3(sample(UL$label), M)))
+  data.frame(panel="capensis", k=3, loci=nrow(M), comp=LV, observed=obs, lo=apply(PM, 2, quantile, .025), hi=apply(PM, 2, quantile, .975), p_hi=(colSums(sweep(PM, 2, obs, ">=")) + 1)/2001, clash=n_distinct(q$locus[q$clash & q$k == 3]), dS_below=tw) }
+CP <- read3(DIP); six <- L6 %>% filter(n == 6) %>% count(locus, label) %>% pivot_wider(names_from=label, values_from=n, values_fill=0L); for (l in c("A","B")) if (is.null(six[[l]])) six[[l]] <- 0L; n6 <- sum(six$A == 4 & six$B == 2)
+alt <- read3(.25); write_csv(bind_rows(CP, alt), "DR/out/DR28_capensis.csv"); T3 <- bind_rows(T3 %>% filter(panel != "capensis"), CP); ca <- CP[CP$comp=="AAB", ]; ok4 <- nrow(big) == 4 && all(big$p_hi < .05) && all(big$observed/big$loci > .5); ok5 <- ca$p_hi < .05 && ca$observed/ca$loci > .5
 open_png("4_three_copies.png", 13.4, 5.2); page()
-text(.01, .982, if (nrow(big) == 4 && all(big$p_hi < .05) && all(big$observed/big$loci > .5)) "Where a hexaploid Drosera kept three copies, they read AAB" else "What do loci with three copies read?", adj=c(0,1), font=2, cex=1.35, col=INK)
+text(.01, .982, if (ok4 && ok5) "Where Drosera kept three copies, they read AAB" else if (ok4) "Where a hexaploid Drosera kept three copies, they read AAB" else "What do loci with three copies read?", adj=c(0,1), font=2, cex=1.35, col=INK)
 text(.01, .925, "Bars: share of the loci with three labelled copies.  Grey bracket: 95% of 2,000 rounds in which the labels were shuffled among the segments of the species.", adj=c(0,1), cex=.9, col=SUB)
 W <- .182; for (j in 1:5) { d <- T3 %>% filter(panel==OS[j]) %>% slice(match(LV, comp)); x0 <- .058 + (j-1)*(W + .0065); if (!nrow(d)) next
-  panel(x0, x0 + W - .012, .155, .735, c(.4, 4.6), c(0, 104)); gy(seq(0, 100, 25)); y <- 100*d$observed/d$loci; rect(1:4-.31, 0, 1:4+.09, y, col=ifelse(LV=="AAB", INK, "#8A8882"), border=NA); segments(1:4+.27, 100*d$lo/d$loci, 1:4+.27, 100*d$hi/d$loci, lwd=2, col=GR)
-  for (e in c("lo","hi")) segments(1:4+.19, 100*d[[e]]/d$loci, 1:4+.35, 100*d[[e]]/d$loci, lwd=2, col=GR); dm <- 100*d$constitution/d$loci; text(1:4-.11, if (j == 5) pmax(y, dm + 1.5) else y, ifelse(y > 0 & y < 1, "<1", sprintf("%.0f", y)), pos=3, offset=if (j == 5) .5 else .3, cex=.82, col=INK, font=ifelse(LV=="AAB", 2, 1))
-  if (j == 5) { points(1:4-.11, dm, pch=23, bg="white", col=INK, cex=1.15, lwd=1.4) }
+  panel(x0, x0 + W - .012, .155, .745, c(.4, 4.6), c(0, 111)); gy(seq(0, 100, 25)); y <- 100*d$observed/d$loci; rect(1:4-.31, 0, 1:4+.09, y, col=ifelse(LV=="AAB", INK, "#8A8882"), border=NA); segments(1:4+.27, 100*d$lo/d$loci, 1:4+.27, 100*d$hi/d$loci, lwd=2, col=GR)
+  for (e in c("lo","hi")) segments(1:4+.19, 100*d[[e]]/d$loci, 1:4+.35, 100*d[[e]]/d$loci, lwd=2, col=GR); text(1:4-.11, y, ifelse(y > 0 & y < 1, "<1", sprintf("%.0f", y)), pos=3, offset=.3, cex=.82, col=INK, font=ifelse(LV=="AAB", 2, 1))
   for (i in 1:4) for (q in 1:3) { ch <- substr(LV[i], q, q); text(i - .11 + (q-2)*.17, -7, ch, font=2, cex=.95, col=CL[ch]) }
-  mtext(paste("D.", OS[j]), 3, line=1.0, font=4, cex=.88, col=INK); pv <- d$p_hi[LV=="AAB"]; mtext(sprintf("%s loci%s", fmt(d$loci[1]), if (j < 5) sprintf(", AAB: p %s", if (pv < .001) "< 0.001" else sprintf("= %.2g", pv)) else ""), 3, line=.1, cex=.74, col=SUB)
+  mtext(paste0("D. ", OS[j], if (j == 5) "*"), 3, line=1.0, font=4, cex=.88, col=INK); pv <- d$p_hi[LV=="AAB"]; mtext(sprintf("%s loci, AAB: p %s", fmt(d$loci[1]), if (pv < .001) "< 0.001" else sprintf("= %.2g", pv)), 3, line=.1, cex=.74, col=SUB)
   if (j == 1) { ax(2, seq(0, 100, 25), paste0(seq(0, 100, 25), "%"), -.75); mtext("share of loci", 2, line=2.5, cex=.85, col=INK) } }
-page(); text(.525, .058, "labels of the three copies at one locus", cex=.9, col=INK); text(.525, .02, "D. capensis has six copies (AAAABB); diamonds: what is left if three of them are lost at random", cex=.8, col=SUB); note(); invisible(dev.off())
+page(); text(.525, .058, "labels of the three copies at one locus", cex=.9, col=INK); text(.99, .018, sprintf("* doubled again: each recent pair of copies (dS below %.2f) counts once.%s", DIP, if (nrow(six)) sprintf("  All six copies kept: AAAABB at %d of %d loci", n6, nrow(six)) else ""), adj=1, cex=.8, col=SUB); note(); invisible(dev.off())
 cat(" ", paste(sprintf("%s: AAB %.1f%% of %d", big$panel, 100*big$observed/big$loci, big$loci), collapse=" | "), "\n")
+say <- function(z) sprintf("%d loci with three sets, %s; %d more where a pair disagrees", z$loci[1], paste(sprintf("%s %.0f%%", z$comp, 100*z$observed/z$loci), collapse=" "), z$clash[1])
+cat(sprintf("  capensis, recent pairs counted once\n    pair = dS under %.2f, the dip between its two humps: %s\n    pair = dS under 0.25, the limit used so far:       %s\n", DIP, say(CP), say(alt)))
+if (nrow(six)) cat(sprintf("    all six copies kept: %d loci, AAAABB %d; others: %s\n", nrow(six), n6, { z <- six %>% filter(!(A == 4 & B == 2)) %>% count(A, B) %>% arrange(desc(n)); if (nrow(z)) paste(sprintf("%dA+%dB %d", z$A, z$B, z$n), collapse=", ") else "none" }))
 
 # ---------------------------------------------------------------------------- 5
 cat("figure 5: the edges of the blocks\n"); M <- G %>% arrange(genome, chr, mb); M$b <- NA_integer_; mc <- paste(M$genome, M$chr); for (c_ in unique(mc)) { j <- which(bk == c_); if (length(j)) { j <- j[order(BLK$lo[j])]; w <- mc == c_; M$b[w] <- j[findInterval(M$mb[w], BLK$lo[j])] } }
 M <- M %>% filter(!is.na(b), region == BLK$region[b]); D <- split(M$delta, M$b); o <- order(BLK$genome, BLK$chr, BLK$lo); l <- head(o, -1); r_ <- tail(o, -1); k <- bk[l] == bk[r_] & BLK$label[l] != BLK$label[r_]; E <- data.frame(l=l[k], r=r_[k]) %>% mutate(kind=ifelse(BLK$region[l] == BLK$region[r], "cut", "synteny"))
-RE <- 40; prof <- bind_rows(lapply(seq_len(nrow(E)), function(i) { a <- D[[as.character(E$l[i])]]; b <- D[[as.character(E$r[i])]]; s <- if (BLK$label[E$l[i]] == "A") 1 else -1; na <- min(RE, length(a)); nb <- min(RE, length(b))
-  data.frame(e=i, kind=E$kind[i], at=c(-(na:1), seq_len(nb)), d=s*c(tail(a, na), head(b, nb))) })); PR <- prof %>% group_by(kind, at) %>% summarise(m=mean(d), se=sd(d)/sqrt(n()), n=n()) %>% ungroup() %>% filter(n >= 5)
-open_png("5_edges.png", 11.4, 5.3); page(); text(.012, .982, "\u0394 at the borders between A and B blocks", adj=c(0,1), font=2, cex=1.35, col=INK)
-text(.012, .926, "All borders where the label changes, laid on top of each other and turned so that A is on the left. Only genes of the two blocks that meet.  Line: mean \u0394; shading: 95% interval.", adj=c(0,1), cex=.76, col=SUB)
-yl <- range(c(PR$m - 1.96*PR$se, PR$m + 1.96*PR$se)); yl <- c(-1, 1)*max(abs(yl))*1.08; hd <- list(synteny=c("Borders known from synteny", "the ancestral chromosome changes here; \u0394 had no say in where the border is"), cut=c("Borders found by a cut in \u0394", "the ancestral chromosome continues; the border is where \u0394 changes most"))
-for (j in 1:2) { kd <- c("synteny","cut")[j]; q <- PR %>% filter(kind==kd); x0 <- .075 + (j-1)*.475; panel(x0, x0 + .435, .135, .775, c(-RE-1, RE+1), yl); head_(sprintf("%s (%d)", hd[[kd]][1], sum(E$kind==kd)), hd[[kd]][2]); gx(seq(-40, 40, 20)); gy(pretty(yl)); segments(-RE-1, 0, RE+1, 0, col=GR)
-  for (sd_ in c("A","B")) { z <- q %>% filter(if (sd_ == "A") at < 0 else at > 0) %>% arrange(at); if (nrow(z) < 2) next; polygon(c(z$at, rev(z$at)), c(z$m - 1.96*z$se, rev(z$m + 1.96*z$se)), col=adjustcolor(CL[sd_], .22), border=NA); lines(z$at, z$m, lwd=2.4, col=CL[sd_]) }
-  segments(0, yl[1], 0, yl[2], lty=2, col=INK); text(-RE, yl[2]*.86, "A block", adj=0, font=2, cex=1, col=CA); text(RE, yl[1]*.86, "B block", adj=1, font=2, cex=1, col=CB); ax(1, seq(-40, 40, 20), c("40","20","border","20","40"), -.6); if (j == 1) { ax(2, pretty(yl)); mtext("mean \u0394", 2, line=2.4, cex=.9, col=INK) }; mtext("measured genes away from the border", 1, line=1.35, cex=.85, col=INK) }
-note(); invisible(dev.off()); nr <- prof %>% filter(abs(at) <= 3) %>% group_by(kind, side=ifelse(at < 0, "A", "B")) %>% summarise(m=mean(d)) %>% ungroup(); cat("  mean Delta of the 3 genes next to the border:", paste(sprintf("%s %s %+.2f", nr$kind, nr$side, nr$m), collapse=" | "), "\n")
+RE <- 40; prof <- bind_rows(lapply(seq_len(nrow(E)), function(i) { l <- rev(D[[as.character(E$l[i])]]); r <- D[[as.character(E$r[i])]]; if (BLK$label[E$l[i]] == "A") { A <- head(l, RE); B <- head(r, RE) } else { A <- head(r, RE); B <- head(l, RE) }     # both counted from the border outwards
+  data.frame(e=i, kind=E$kind[i], side=rep(c("A","B"), c(length(A), length(B))), at=c(-seq_along(A), seq_along(B)), d=c(A, B)) }))
+line_ <- function(q) q %>% group_by(at) %>% summarise(m=mean(d), se=sd(d)/sqrt(n()), n=n()) %>% filter(n >= 5) %>% mutate(lo=m - 1.96*se, hi=m + 1.96*se); PR <- line_(prof); PK <- lapply(split(prof, prof$kind), line_); nk <- c(synteny=sum(E$kind=="synteny"), cut=sum(E$kind=="cut"))
+edges <- function(q, yl, left=TRUE) { gx(seq(-40, 40, 20)); gy(pretty(yl)); segments(-RE-1, 0, RE+1, 0, col=GR); for (l in c("A","B")) { z <- q %>% filter(if (l == "A") at < 0 else at > 0); if (nrow(z) < 2) next; polygon(c(z$at, rev(z$at)), c(z$lo, rev(z$hi)), col=adjustcolor(CL[l], .22), border=NA); lines(z$at, z$m, lwd=2.4, col=CL[l]) }
+  segments(0, yl[1], 0, yl[2], lty=2, col=INK); text(-RE, yl[2]*.86, "A block", adj=0, font=2, cex=1, col=CA); text(RE, yl[1]*.86, "B block", adj=1, font=2, cex=1, col=CB); ax(1, seq(-40, 40, 20), c("40","20","border","20","40"), -.6); if (left) { ax(2, pretty(yl)); mtext("mean \u0394", 2, line=2.4, cex=.9, col=INK) }; mtext("measured genes away from the border", 1, line=1.35, cex=.85, col=INK) }
+near <- PR %>% filter(abs(at) <= 3); yl <- c(-1, 1)*max(abs(c(PR$lo, PR$hi)))*1.12
+open_png("5_edges.png", 8.6, 5.4); page(); text(.016, .982, if (all(near$hi[near$at < 0] < 0) && all(near$lo[near$at > 0] > 0)) "\u0394 flips where the label changes" else "\u0394 at the borders between A and B blocks", adj=c(0,1), font=2, cex=1.35, col=INK)
+text(.016, .926, sprintf("%d borders between an A and a B block, laid on top of each other, A always on the left.  Line: mean \u0394; shading: 95%% interval.", nrow(E)), adj=c(0,1), cex=.8, col=SUB)
+panel(.095, .985, .185, .845, c(-RE-1, RE+1), yl); edges(PR, yl); page(); text(.985, .018, sprintf("%d borders are known from synteny, %d are cuts placed where \u0394 changes most (apart in figure S5)", nk[["synteny"]], nk[["cut"]]), adj=1, cex=.76, col=SUB); note(); invisible(dev.off())
+sdk <- prof %>% group_by(kind, side) %>% mutate(d=d - mean(d)) %>% group_by(kind) %>% summarise(s=sd(d)); sdk <- setNames(sdk$s, sdk$kind); yl <- c(-1, 1)*max(abs(unlist(lapply(PK, function(q) c(q$lo, q$hi)))))*1.08
+hd <- list(synteny=c("Borders known from synteny", "the ancestral chromosome changes here; \u0394 had no say in where the border is"), cut=c("Borders found by a cut in \u0394", "the ancestral chromosome continues; the border is where \u0394 changes most"))
+open_png("S5_edges_by_kind.png", 11.4, 5.3); page(); text(.012, .982, "The same borders, by how they were found", adj=c(0,1), font=2, cex=1.35, col=INK)
+text(.012, .926, sprintf(if (max(sdk)/min(sdk) < 1.15 && nk[["cut"]] < nk[["synteny"]]) "Single genes scatter alike in both panels (SD %.2f and %.2f). The band on the right is wider because it rests on fewer borders." else "Scatter of single genes: SD %.2f on the left, %.2f on the right.", sdk[["synteny"]], sdk[["cut"]]), adj=c(0,1), cex=.8, col=SUB)
+for (j in 1:2) { kd_ <- c("synteny","cut")[j]; if (!nk[[kd_]]) next; x0 <- .075 + (j-1)*.475; panel(x0, x0 + .435, .135, .775, c(-RE-1, RE+1), yl); head_(sprintf("%s (%d)", hd[[kd_]][1], nk[[kd_]]), hd[[kd_]][2]); edges(PK[[kd_]], yl, j == 1) }
+note(); invisible(dev.off()); nr <- prof %>% filter(abs(at) <= 3) %>% group_by(kind, side) %>% summarise(m=mean(d)) %>% ungroup(); cat("  mean Delta of the 3 genes next to the border:", paste(sprintf("%s %s %+.2f", nr$kind, nr$side, nr$m), collapse=" | "), "\n")
+cat(sprintf("  scatter of single genes around their side's mean: SD %.2f at %d borders from synteny, %.2f at %d cuts\n", sdk[["synteny"]], nk[["synteny"]], sdk[["cut"]], nk[["cut"]]))
