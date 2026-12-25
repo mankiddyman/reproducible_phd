@@ -70,12 +70,14 @@ paint_genes <- function(ALL, BLK) { i <- block_of(BLK, ALL$genome, ALL$chr, ALL$
 # all genes GENESPACE saw, with their position in Mb. rep: does the gene count? Tandem arrays count once
 all_genes <- function(f="../genespace/results/combBed.txt")
   read.table(f, header=TRUE, sep="\t", quote="", comment.char="", stringsAsFactors=FALSE) %>%
-    transmute(genome, gene=id, chr, mb=(start+end)/2e6, ord, rep=is.na(as.logical(isArrayRep)) | as.logical(isArrayRep))
-# copies of one species at one locus that lie within 10 genes of each other are one array: GENESPACE's choice, if it is among them, else the first
-one_per_array <- function(x, near=10L) { x <- x[order(x$locus, x$genome, x$chr, x$ord), ]; k <- paste(x$locus, x$genome, x$chr); n <- nrow(x); run <- cumsum(c(TRUE, k[-1] != k[-n] | x$ord[-1] - x$ord[-n] > near)); o <- order(run, !x$rep); x[o, ][!duplicated(run[o]), ] }
+    transmute(genome, gene=id, chr, mb=(start+end)/2e6, ord, array=arrayID, rep=is.na(as.logical(isArrayRep)) | as.logical(isArrayRep))
+# copies of one species at one locus are one array if GENESPACE gives them one number or if they lie within 100 genes of each other (its own rule, synBuff).
+# An array counts once: the gene that GENESPACE chose, if it is among them, else the first
+one_per_array <- function(x, near=100L) { x <- x[order(x$locus, x$genome, x$chr, x$ord), ]; k <- paste(x$locus, x$genome, x$chr); n <- nrow(x); a <- x$array; one <- !is.na(a[-1]) & !is.na(a[-n]) & a[-1] == a[-n]
+  run <- cumsum(c(TRUE, k[-1] != k[-n] | (x$ord[-1] - x$ord[-n] > near & !one))); o <- order(run, !x$rep); x[o, ][!duplicated(run[o]), ] }
 # the Drosera genes. About one copy in 50 at our loci is a gene that GENESPACE does not count. It votes, so it counts here too
 read_genes <- function(f="../genespace/results/combBed.txt", loci="DR/locus_meta.tsv") { b <- all_genes(f) %>% filter(genome %in% DROS); l <- read.delim(loci, quote="", stringsAsFactors=FALSE)[, c("locus","genome","gene")]
-  x <- one_per_array(inner_join(distinct(l), b, by=c("genome","gene"))); b$rep <- b$rep | paste(b$genome, b$gene) %in% paste(x$genome, x$gene); select(b, -ord) }
+  x <- one_per_array(inner_join(distinct(l), b, by=c("genome","gene"))); b$rep <- b$rep | paste(b$genome, b$gene) %in% paste(x$genome, x$gene); select(b, -ord, -array) }
 
 # THE INDEPENDENT CHECK. Two Drosera species at one locus, each with an A and a B copy: is the first one's A copy closer to the
 # other's A copy than to its B copy? And its B copy to the other's B copy? These dS (yn00) never enter Delta; chance is 50%.

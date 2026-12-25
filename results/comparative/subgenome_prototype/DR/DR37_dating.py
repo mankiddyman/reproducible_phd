@@ -40,9 +40,10 @@ MC = next(x for x in ("/usr/bin/mcmctree", shutil.which("mcmctree"), "") if x is
 CORES = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 64
 W = "DR/dating_super"
 ROOT, CROWN = (.672, 1.003), (.460, .732)
-BURN, EVERY, KEEP = (int(x) for x in os.environ.get("MCMC", "1000000,100,100000").split(","))
+BURN, EVERY, KEEP = (int(x) for x in os.environ.get("MCMC", "2000000,1000,10000").split(","))
 #        shared ages, data, clock, calibrated crown, chains
-RUNS = {"shared": (1, 2, 2, 1, 8), "each": (0, 2, 2, 1, 4), "prior": (1, 0, 2, 1, 2), "clock3": (1, 2, 3, 1, 4), "rootonly": (1, 2, 2, 0, 4)}
+RUNS = {"shared": (1, 2, 2, 1, 48), "each": (0, 2, 2, 1, 24), "prior": (1, 0, 2, 1, 2), "clock3": (1, 2, 3, 1, 24), "rootonly": (1, 2, 2, 0, 22)}
+# many chains, because they mix slowly: on 24 December 2026 one independent draw took about 400,000 steps
 
 
 def describe(t):

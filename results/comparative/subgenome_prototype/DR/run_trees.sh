@@ -16,7 +16,7 @@ other() { local p h; read -r p h 2> /dev/null < "$S/pid" && [ "$h" != "$(hostnam
 
 do_1_labels() { Rscript DR/DR02_label.R; }
 do_2_gene_trees() { python3 DR/DR34_gene_trees.py "$J"; }
-do_3_two_A() { Rscript DR/DR35_two_A.R; }
+do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
 do_4_super_tree() { python3 DR/DR36_super_tree.py "$J"; }
 do_5_dating() { python3 DR/DR37_dating.py "$J"; }
 do_6_tree_figures() { Rscript DR/DR38_tree_figures.R; }

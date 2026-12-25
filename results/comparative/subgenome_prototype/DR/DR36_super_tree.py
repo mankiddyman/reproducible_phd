@@ -18,8 +18,10 @@ q1  = share of the gene trees' quartets that agree with a branch. 1/3 = no
 Which copies are A and which are B was read from the distance to Dionaea (DR02),
 and which A copies of the core species belong together from those same species
 (DR35). So that A and B, and core A and core A', come out as groups proves
-nothing here. Where the groups attach, and the order of the species in them, is
-new.
+nothing here. Nor does it that core A and regia's A sit together, and not core A
+and regia's A': the name A follows regia and Dionaea. That they pair up at all
+is tested in DR35 (half of the loci decide, the other half votes) and DR39. New
+is where the groups attach, and the order of the species in them.
 
 IN   DR/tree/all_copies.tsv, DR/out/DR35_copies.csv, DR/codon/*.fna
 OUT  DR/tree/species.nwk, DR/tree/super.nwk, DR/tree/super_<chromosome>.nwk
@@ -153,8 +155,8 @@ def main():
     top = newick(S, length=False) + ";"
     open(f"{T}/super_top.nwk", "w").write(top + "\n")
     th = str(min(CORES, 32, len(os.sched_getaffinity(0))))                    # IQ-TREE refuses more threads than there are cores
-    for pre, extra in (("super_fixed", ["-te", f"{T}/super_top.nwk"]), ("super_free", [])):
-        subprocess.run([IQ, "-p", f"{T}/super.part", "-T", th, "--seed", "1", "-redo", "--quiet", "--prefix", f"{T}/{pre}"] + extra + (os.environ.get("IQ_EXTRA", "").split() if not extra else []), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for pre, extra in (("super_fixed", ["-te", f"{T}/super_top.nwk"]), ("super_free", ["--fast"])):
+        subprocess.run([IQ, "-p", f"{T}/super.part", "-T", th, "--seed", "1", "-redo", "--quiet", "--prefix", f"{T}/{pre}"] + extra, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not os.path.exists(f"{T}/{pre}.treefile"): sys.exit(f"  *** IQ-TREE gave no tree ({pre}), see {T}/{pre}.log ***")
     F = order(reroot(parse(open(f"{T}/super_free.treefile").read()), "Nepenthes")); X = order(reroot(parse(open(f"{T}/super_fixed.treefile").read()), "Nepenthes"))
     open(f"{T}/super_ml.nwk", "w").write(newick(F) + ";\n"); open(f"{T}/super_lengths.nwk", "w").write(newick(X) + ";\n")
@@ -163,6 +165,7 @@ def main():
         w = csv.writer(fh); w.writerow("tree node parent name length y q1 chromosomes of".split())
         for nm, q, ln in (("species", table(t0), None), ("super", table(S), [r[3] for r in rows_])):
             for i, (k, up, n, _, y, x) in enumerate(q): v = note(x); w.writerow([nm, k, up, n, ln[i] if ln else "", y, v.get("q1", "") if x[2] else "", *((seen[frozenset(tips(x))], of[frozenset(tips(x))]) if nm == "super" and frozenset(tips(x)) in main_ else ("", ""))])
+    print("  branch lengths, substitutions per site: " + newick(X) + ";")
     d = split(F) ^ main_
     print("  the ML tree of the matrix has the same groups as the super tree" if not d else "  the ML tree of the matrix differs from the super tree:\n" + "\n".join(f"    only in the {'ML' if s in split(F) else 'super'} tree: {' '.join(sorted(s))}" for s in sorted(d, key=lambda s: (len(s), sorted(s)))))
 

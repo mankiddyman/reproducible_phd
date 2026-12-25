@@ -9,7 +9,9 @@
 #                 (the same copy, parted when the species parted) or far (A in
 #                 one species, A' in the other). Distances from the gene trees
 #                 (DR34), divided by how fast the locus evolves. The border is
-#                 the valley between the two hills, for each pair of species
+#                 the valley between the two hills, for each pair of species. It
+#                 is placed once from the distances alone and then again from the
+#                 blocks as sorted, until nothing moves
 # 2 VOTE          every locus that two blocks share is one vote: same lineage or
 #                 not. The blocks of an ancestral chromosome get A or A' so that
 #                 most votes fit
@@ -23,10 +25,10 @@
 #        on the side of A or of A' ?), and for Dionaea's A copy between regia's
 #        two. Rate-free: the copies are compared through an outgroup
 #
-# NAMES  A is the lineage that kept more genes in the core species. If Dionaea
-#        is on the side of one of the two, A is that one. In regia: A is the
-#        copy on Dionaea's side, or else on the side of core A, or else the
-#        one that kept more
+# NAMES  regia: A is the copy on Dionaea's side. Core species: A is the lineage
+#        on the side of regia's A and of Dionaea's A. If a test finds nobody on
+#        a side, A is the copy that kept more genes, a free choice on every
+#        ancestral chromosome
 #
 # IN   DR/out/DR34_distances.csv, DR/out/DR02_blocks.csv, DR/locus_meta.tsv,
 #      fractionation_by_chrpair.csv, ../genespace/results/combBed.txt
@@ -66,17 +68,18 @@ Z <- E %>% filter(isA(ua, ga), isA(ub, gb), a < b, !(ga == gb & ca == cb & abs(m
 cat(sprintf("  copies with a label: %s at %s loci | pairs of core A copies at one locus: %s\n  left out: %d copies in a block of another ancestral chromosome; Dionaea's two copies at %d loci where they are nearly the same gene\n", format(sum(CP$ok), big.mark=","), format(n_distinct(CP$locus), big.mark=","), format(nrow(Z), big.mark=","), other, length(unique(same))))
 
 # Where is the far hill? The two copies of ONE species show it: they are A and A' (capensis' recent twins aside, they are near). Between two species it lies in
-# the middle of theirs. The near hill is fitted. Both copies are kept about equally often, so 40 to 65% of the pairs are near. The border: as likely one as the other
+# the middle of theirs. The near hill is fitted. The border: as likely one as the other. This is the start, for a share of near pairs between 40 and 65%
 Z <- Z %>% mutate(s1=pmin(short(ga), short(gb)), s2=pmax(short(ga), short(gb)), pair=paste(s1, s2, sep="-"), y=log(pmax(r, 1e-3)))
 IN <- Z %>% filter(s1 == s2) %>% group_by(s1) %>% filter(y > quantile(y, .9) - log(2)) %>% summarise(m=median(y), s=mad(y), n=n()) %>% ungroup()
 if (nrow(IN) < 4 || min(IN$n) < 20 || n_distinct(Z$pair) < 10) { print(as.data.frame(Z %>% count(pair)), row.names=FALSE); cat("  *** too few loci where the core species kept two A copies ***\n"); quit(status=1) }
 hills <- function(y, far, sdf) { m <- quantile(y, .25, names=FALSE); s <- sdf; w <- .5
   for (i in 1:300) { f1 <- w*dnorm(y, m, s); f2 <- (1-w)*dnorm(y, far, sdf); p <- f1/(f1+f2+1e-300); w <- min(max(mean(p), .40), .65); m <- min(sum(p*y)/sum(p), far - .05); s <- min(max(sqrt(sum(p*(y-m)^2)/sum(p)), .08), 1.5*sdf) }
-  g <- seq(m, far, length.out=400); k <- g[which.min(abs(w*dnorm(g, m, s) - (1-w)*dnorm(g, far, sdf)))]; c(near=exp(m), far=exp(far), border=exp(k), apart=(far-m)/sqrt((s^2+sdf^2)/2), pnear=w) }
+  valley(m, s, far, sdf, w) }
+valley <- function(m, s, far, sdf, w) { g <- seq(m, far, length.out=400); k <- g[which.min(abs(w*dnorm(g, m, s) - (1-w)*dnorm(g, far, sdf)))]; c(near=exp(m), far=exp(far), border=exp(k), apart=(far-m)/sqrt((s^2+sdf^2)/2), pnear=w) }
 H <- Z %>% filter(s1 != s2) %>% group_by(pair, s1, s2) %>% group_modify(function(x, k) { i <- match(c(k$s1, k$s2), IN$s1); as.data.frame(as.list(c(n=nrow(x), hills(x$y, log(mean(exp(IN$m[i]))), mean(IN$s[i]))))) }) %>% ungroup()
-cat("\n  near and far, in units of an average locus:\n\n"); pr(H %>% transmute(species=pair, pairs=n, near=round(near,2), border=round(border,2), far=round(far,2), `near ones %`=round(100*pnear), `hills apart (SD)`=round(apart,1)))
-inside <- setNames(vapply(short(CORE), function(s) min(H$border[H$s1 == s | H$s2 == s]), 0), short(CORE))  # two copies of one species: capensis' twins are near
-Z$near <- Z$r < ifelse(Z$s1 == Z$s2, inside[Z$s1], H$border[match(Z$pair, H$pair)])
+is_near <- function(Z, H) { inside <- setNames(vapply(short(CORE), function(s) min(H$border[H$s1 == s | H$s2 == s]), 0), short(CORE))  # two copies of one species: capensis' twins are near
+  Z$r < ifelse(Z$s1 == Z$s2, inside[Z$s1], H$border[match(Z$pair, H$pair)]) }
+Z$near <- is_near(Z, H); H0 <- H
 
 hr("2. VOTES, CUTS, LINEAGES")
 # +1 or -1 for every piece, so that most votes fit (W: votes for "same" minus votes for "different"; pull: votes from outside)
@@ -89,14 +92,19 @@ votes <- function(Z, ids) { i <- match(Z$pa, ids); j <- match(Z$pb, ids); W <- m
 sides <- function(Z) { s <- numeric(0); for (h in unique(Z$home)) { z <- Z[Z$home == h, ]; ids <- sort(unique(c(z$pa, z$pb))); s <- c(s, setNames(two_sides(votes(z, ids)), ids)) }; s }
 KA <- K %>% filter(isA(unit, genome)) %>% mutate(piece=paste(genome, home, chr, block_of(BLK, genome, chr, mb), sep="|"), block=piece) %>% arrange(genome, chr, mb)
 set.seed(35)
-for (round in 1:6) {
+for (round in 1:8) {
   pc <- setNames(KA$piece, paste(KA$locus, KA$tip)); Z$pa <- unname(pc[paste(Z$locus, Z$a)]); Z$pb <- unname(pc[paste(Z$locus, Z$b)]); Q <- Z %>% filter(pa != pb)
-  S <- sides(Q); G <- bind_rows(Q %>% transmute(locus, tip=a, v=ifelse(near, 1, -1)*S[pb]), Q %>% transmute(locus, tip=b, v=ifelse(near, 1, -1)*S[pa])) %>% group_by(locus, tip) %>% summarise(v=sign(sum(v))) %>% ungroup()
-  KA$v <- G$v[match(paste(KA$locus, KA$tip), paste(G$locus, G$tip))]; new <- 0; if (round == 6) break
+  S <- sides(Q)
+  # the borders again, now that the blocks are sorted: near = both blocks in one lineage
+  H <- Q %>% filter(s1 != s2) %>% mutate(one=S[pa]*S[pb] > 0) %>% group_by(pair, s1, s2) %>% group_modify(function(x, k) as.data.frame(as.list(c(n=nrow(x), valley(median(x$y[x$one]), mad(x$y[x$one]), median(x$y[!x$one]), mad(x$y[!x$one]), mean(x$one)))))) %>% ungroup()
+  old <- Z$near; Z$near <- is_near(Z, H); moved <- mean(old != Z$near); Q <- Z %>% filter(pa != pb); S <- sides(Q)
+  G <- bind_rows(Q %>% transmute(locus, tip=a, v=ifelse(near, 1, -1)*S[pb]), Q %>% transmute(locus, tip=b, v=ifelse(near, 1, -1)*S[pa])) %>% group_by(locus, tip) %>% summarise(v=sign(sum(v))) %>% ungroup()
+  KA$v <- G$v[match(paste(KA$locus, KA$tip), paste(G$locus, G$tip))]; new <- 0; if (round == 8) break
   for (i in split(seq_len(nrow(KA)), KA$piece)) { i <- i[!is.na(KA$v[i]) & KA$v[i] != 0]; if (length(i) < 2*MINSEG) next; set.seed(seed_of(KA$piece[i[1]])); k <- find_cuts(KA$v[i]); if (!length(k)) next
     all <- which(KA$piece == KA$piece[i[1]]); at <- (KA$mb[i[k]] + KA$mb[i[k + 1L]])/2; KA$piece[all] <- paste(KA$piece[all], findInterval(KA$mb[all], at), sep="|"); new <- new + length(k) }
-  if (!new) break }
+  if (!new && moved < .001) break }
 KA$s <- unname(S[KA$piece])
+cat("  near and far, in units of an average locus:\n\n"); pr(H %>% transmute(species=pair, pairs=n, near=round(near,2), border=round(border,2), `border at the start`=round(H0$border[match(pair, H0$pair)],2), far=round(far,2), `near ones %`=round(100*pnear), `hills apart (SD)`=round(apart,1))); cat("\n")
 # pieces that share no loci with the others of their ancestral chromosome are a group of their own: which side is which is free in every group
 e <- Q %>% mutate(x=pmin(pa, pb), y=pmax(pa, pb)) %>% count(x, y) %>% filter(n >= 3); ids <- sort(unique(KA$piece)); GR <- setNames(seq_along(ids), ids)
 repeat { m <- pmin(GR[e$x], GR[e$y]); if (all(GR[e$x] == m & GR[e$y] == m)) break; for (i in seq_along(m)) GR[c(e$x[i], e$y[i])] <- min(GR[c(e$x[i], e$y[i])]) }; KA$group <- paste0("g", GR[KA$piece])
@@ -140,16 +148,24 @@ cat("\n  before or after Dionaea? At loci with A, A' and Dionaea's A: are A and 
 yes <- function(i) !is.na(SH$p[i]) & SH$p[i] < .001 & SH$fit[i] >= 55
 
 hr("4. NAMES")
-kept <- KA %>% filter(piece %in% sure) %>% distinct(group, genome, locus, s) %>% group_by(group) %>% summarise(m=sum(s)); flip <- setNames(ifelse(kept$m >= 0, 1, -1), kept$group)
-if (yes(3)) { m <- VD %>% group_by(group) %>% summarise(m=sign(sum(v))); i <- m$m != 0; flip[m$group[i]] <- m$m[i]; cat("  core species: A is the lineage on Dionaea's side\n") } else cat("  core species: A is the lineage that kept more genes. Which of the two is called A is a free choice on every ancestral chromosome\n")
+kept <- KA %>% filter(piece %in% sure) %>% distinct(home, group, genome, locus, s) %>% group_by(home, group) %>% summarise(up=sum(s > 0), down=sum(s < 0)) %>% ungroup(); flip <- setNames(ifelse(kept$up >= kept$down, 1, -1), kept$group)
+# regia: two pieces that share loci are different copies; votes from outside, if there are any, say which is A
+name_regia <- function(V) { rg <- NULL; for (h in unique(KR$home)) { k <- KR[KR$home == h, ]; ids <- sort(unique(k$piece)); W <- matrix(0, length(ids), length(ids)); x <- k %>% select(locus, piece) %>% inner_join(k %>% select(locus, q=piece), by="locus", relationship="many-to-many") %>% filter(piece < q) %>% count(piece, q)
+  if (nrow(x)) { i <- match(x$piece, ids); j <- match(x$q, ids); W[cbind(i, j)] <- -x$n; W[cbind(j, i)] <- -x$n }
+  pull <- if (is.null(V)) NULL else { y <- V %>% group_by(at) %>% summarise(v=sum(v)); v <- y$v[match(ids, y$at)]; ifelse(is.na(v), 0, v) }
+  s <- two_sides(W, pull); if (is.null(pull)) { n1 <- sum(k$piece %in% ids[s > 0]); if (n1 < nrow(k)/2) s <- -s }; rg <- c(rg, setNames(ifelse(s > 0, "A", "Ap"), ids)) }; rg }
+turn <- function(V) { m <- V %>% group_by(group) %>% summarise(m=sign(sum(v))) %>% filter(m != 0); flip[m$group] <<- m$m }
+if (yes(4)) { rg <- name_regia(RD %>% select(at=piece, v)); cat("  regia: A is the copy on Dionaea's side\n")
+  NV <- bind_rows(if (yes(2)) VR %>% transmute(group, locus, v=v*ifelse(rg[at] == "A", 1, -1)), if (yes(3)) VD %>% select(group, locus, v)); if (nrow(NV)) turn(NV)
+} else { NV <- if (yes(3)) VD %>% select(group, locus, v) else tibble(); if (nrow(NV)) turn(NV); rg <- name_regia(if (yes(2)) VR %>% transmute(at, v=v*flip[group]) else NULL)
+  cat(if (yes(2)) "  regia: A is the copy on the side of core A\n" else "  regia: A is the copy that kept more genes. A free choice on every ancestral chromosome\n") }
+cat(if (nrow(NV)) paste0("  core species: A is the lineage on the side of ", paste(c(if (yes(4) && yes(2)) "regia's A", if (yes(3)) "Dionaea's A"), collapse=" and "), "\n") else "  core species: A is the lineage that kept more genes. A free choice on every ancestral chromosome\n")
+# did the lineage called A also keep more genes? If the name comes from regia or Dionaea, this is a result and not a choice
+KP <- kept %>% mutate(A=ifelse(flip[group] > 0, up, down), Ap=ifelse(flip[group] > 0, down, up)); if (nrow(NV)) KP <- KP %>% left_join(NV %>% group_by(group) %>% summarise(loci=n_distinct(locus), agree=100*mean(v == flip[group])), by="group")
+cat("\n  copies that the four core species kept, by ancestral chromosome", if (nrow(NV)) " (loci, agree: the votes behind the name)", ":\n\n", sep=""); pr(KP %>% transmute(chromosome=home, A, `A'`=Ap, `A kept more`=ifelse(A > Ap, "yes", "NO"), loci=if (nrow(NV)) loci else NULL, `agree %`=if (nrow(NV)) round(agree) else NULL))
 KA$lineage <- ifelse(KA$piece %in% sure, ifelse(KA$s*flip[KA$group] > 0, "A", "Ap"), NA)
 if ((ng <- n_distinct(PC$group[PC$sure])) > n_distinct(PC$home)) cat(sprintf("  (the pieces of the %d ancestral chromosomes form %d groups that share no loci)\n", n_distinct(PC$home), ng))
-# regia: two pieces that share loci are different copies; votes from outside, if there are any, say which is A
-rg <- NULL; for (h in unique(KR$home)) { k <- KR[KR$home == h, ]; ids <- sort(unique(k$piece)); W <- matrix(0, length(ids), length(ids)); x <- k %>% select(locus, piece) %>% inner_join(k %>% select(locus, q=piece), by="locus", relationship="many-to-many") %>% filter(piece < q) %>% count(piece, q)
-  if (nrow(x)) { i <- match(x$piece, ids); j <- match(x$q, ids); W[cbind(i, j)] <- -x$n; W[cbind(j, i)] <- -x$n }
-  pull <- if (yes(4)) { y <- RD %>% group_by(piece) %>% summarise(v=sum(v)); v <- y$v[match(ids, y$piece)]; ifelse(is.na(v), 0, v) } else if (yes(2)) { y <- VR %>% group_by(at) %>% summarise(v=sum(v*flip[group])); v <- y$v[match(ids, y$at)]; ifelse(is.na(v), 0, v) } else NULL
-  s <- two_sides(W, pull); if (is.null(pull)) { n1 <- sum(k$piece %in% ids[s > 0]); if (n1 < nrow(k)/2) s <- -s }; rg <- c(rg, setNames(ifelse(s > 0, "A", "Ap"), ids)) }
-KR$lineage <- unname(rg[KR$piece]); cat(if (yes(4)) "  regia: A is the copy on Dionaea's side\n" else if (yes(2)) "  regia: A is the copy on the side of core A\n" else "  regia: A is the copy that kept more genes. Also a free choice on every ancestral chromosome\n")
+KR$lineage <- unname(rg[KR$piece])
 L <- bind_rows(KA %>% select(locus, tip, lineage), KR %>% select(locus, tip, lineage)); CP$lineage <- L$lineage[match(paste(CP$locus, CP$tip), paste(L$locus, L$tip))]
 CP$sub <- ifelse(CP$genome %in% DROS & CP$label == "A", ifelse(is.na(CP$lineage), NA, paste0(short(CP$genome), "_", CP$lineage)), CP$unit)
 CP$sub[!CP$ok] <- NA; CP$unit[!CP$ok] <- NA; write_csv(CP %>% select(locus, tip, genome, gene, chr, mb, home, region, label, lineage, unit, sub), "DR/out/DR35_copies.csv")
