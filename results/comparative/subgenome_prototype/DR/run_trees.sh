@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # run_trees.sh -- from the finished labels to A against A', the species tree, the super tree and the time tree
 #
-#   bash DR/run_trees.sh start [cores]    in the background; goes on when you log out, and continues where it stopped
-#   bash DR/run_trees.sh status           what is done, and all results so far
+#   bash DR/run_trees.sh start [cores]    as a Slurm job (120 cores). Watch it with squeue; it continues where the last run stopped
+#   bash DR/run_trees.sh run [cores]      here and now: the prompt comes back when everything is done
+#   bash DR/run_trees.sh status [step]    what is done, and the results; with a number, only from that step on
 #
 # Marks and logs are in DR/steps_trees. To repeat a step, delete its mark (.ok) and the marks of the steps after it.
 ROOT=${REPO:-/netscratch/dep_mercier/grp_marques/Aaryan/reproducible_phd}
 export SUBG_BASE=$ROOT/results/comparative/subgenome_prototype
 cd "$SUBG_BASE" || exit 1
-S=DR/steps_trees; mkdir -p "$S"; J=${2:-64}
+S=DR/steps_trees; mkdir -p "$S"; J=${2:-120}
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1            # or every R process opens a thread per core
 STEPS="1_labels 2_gene_trees 3_two_A 4_super_tree 5_dating 6_tree_figures 7_phasing_figures"
-alive() { local p h; read -r p h 2> /dev/null < "$S/pid" && [ "$h" = "$(hostname)" ] && kill -0 "$p" 2> /dev/null; }
-other() { local p h; read -r p h 2> /dev/null < "$S/pid" && [ "$h" != "$(hostname)" ] && echo "$h"; }     # started on another node?
+queued() { local j; j=$(cat "$S/job" 2> /dev/null) && [ -n "$j" ] && squeue -h -j "$j" -o "Slurm job %i: %T %N, %M" 2> /dev/null | grep .; }      # PENDING or RUNNING, where, how long
+by_hand() { local p h; read -r p h 2> /dev/null < "$S/pid" && [ "$h" = "$(hostname)" ] && kill -0 "$p" 2> /dev/null && echo "running on $h without Slurm (process $p)"; }
+alive() { queued || by_hand; }
 
 do_1_labels() { Rscript DR/DR02_label.R; }
 do_2_gene_trees() { python3 DR/DR34_gene_trees.py "$J"; }
@@ -33,24 +35,27 @@ short() {                                                                    # w
     *) cat ;;
   esac < "$S/$1.log"
 }
+tools() {                                                                    # is everything there on this machine? A compute node can lack what the login node has
+  local bad="" t f
+  for t in python3 Rscript astral-pro; do command -v $t > /dev/null || bad="$bad $t"; done
+  for f in /usr/bin/mcmctree /usr/bin/baseml /opt/share/software/bin/iqtree2; do [ -x $f ] || bad="$bad $f"; done
+  for f in DR/out/DR02a_small_trees.csv DR/locus_meta.tsv ../genespace/results/combBed.txt fractionation_by_chrpair.csv; do [ -s $f ] || bad="$bad $f"; done
+  Rscript -e 'for (p in c("dplyr","readr","tidyr")) stopifnot(requireNamespace(p, quietly=TRUE)); stopifnot(capabilities("cairo"))' > /dev/null 2>&1 || bad="$bad R-packages"
+  [ -z "$bad" ] || { echo "  *** missing on $(hostname):$bad (is the smk environment active?) ***"; return 1; }
+}
 
 case ${1:-} in
   start)
-    if alive; then echo "It is running already. Look with: bash DR/run_trees.sh status"; exit 0; fi
-    if h=$(other); then echo "It was started on $h. Go there, or delete $S/pid if it is dead"; exit 0; fi
-    bad=""
-    for t in python3 Rscript astral-pro; do command -v $t > /dev/null || bad="$bad $t"; done
-    for f in /usr/bin/mcmctree /usr/bin/baseml /opt/share/software/bin/iqtree2; do [ -x $f ] || bad="$bad $f"; done
-    for f in DR/out/DR02a_small_trees.csv DR/locus_meta.tsv ../genespace/results/combBed.txt fractionation_by_chrpair.csv; do [ -s $f ] || bad="$bad $f"; done
-    Rscript -e 'for (p in c("dplyr","readr","tidyr")) stopifnot(requireNamespace(p, quietly=TRUE)); stopifnot(capabilities("cairo"))' > /dev/null 2>&1 || bad="$bad R-packages"
-    if [ -n "$bad" ]; then echo "  *** not started, missing:$bad (is the smk environment active?) ***"; exit 1; fi
-    python3 DR/DR37_dating.py test > "$S/paml_test.log" 2>&1 || { echo "  *** MCMCtree fails its test on this machine: there will be no dates. All else runs. Send me this:"; cat "$S/paml_test.log"; }
-    rm -f "$S"/*.failed
-    nohup setsid bash DR/run_trees.sh run "$J" > "$S/run.log" 2>&1 < /dev/null &
-    echo "$! $(hostname)" > "$S/pid"; sleep 1
-    echo "Started on $J cores. Look with: bash DR/run_trees.sh status" ;;
+    if a=$(alive); then echo "Nothing started: $a"; exit 0; fi
+    tools || exit 1
+    id=$(sbatch --parsable --account=grp_marques --partition=normal --exclude=hpc15 --job-name=trees --cpus-per-task="$J" --mem=150G --time=12:00:00 --output="$S/slurm_%j.log" --wrap "bash DR/run_trees.sh run $J") || exit 1
+    id=${id%%;*}; echo "$id" > "$S/job"
+    printf 'Slurm job %s (trees, %s cores)\n  watch it:    watch -n 30 squeue -j %s\n  results:     bash DR/run_trees.sh status\n' "$id" "$J" "$id" ;;
   run)
-    echo "$$ $(hostname)" > "$S/pid"
+    if [ -z "${SLURM_JOB_ID:-}" ] && a=$(alive); then echo "Nothing started: $a"; exit 0; fi
+    tools || exit 1
+    python3 DR/DR37_dating.py test > "$S/paml_test.log" 2>&1 || { echo "  *** MCMCtree fails its test on $(hostname): there will be no dates. All else runs. Send me this:"; cat "$S/paml_test.log"; }
+    rm -f "$S"/*.failed "$S"/*.started; [ -n "${SLURM_JOB_ID:-}" ] || { echo "$$ $(hostname)" > "$S/pid"; trap 'rm -f "$S/pid"' EXIT; }
     for s in $STEPS; do
       [ -e "$S/$s.ok" ] && continue
       n=$(needs "$s"); if [ -n "$n" ] && [ ! -e "$S/$n.ok" ]; then echo "$s left out: $n did not finish"; continue; fi
@@ -58,16 +63,18 @@ case ${1:-} in
       if "do_$s" > "$S/$s.log" 2>&1; then echo $(((SECONDS - t + 30) / 60)) > "$S/$s.ok"; else touch "$S/$s.failed"; echo "  *** $s failed ***"; fi
       rm -f "$S/$s.started"
     done
-    echo "$(date '+%d %b %H:%M') end"; rm -f "$S/pid" ;;
+    echo "$(date '+%d %b %H:%M') end" ;;
   status)
+    a=$(alive); from=${2:-1}
     for s in $STEPS; do
       if [ -e "$S/$s.ok" ]; then printf '  %-20s done, %s min\n' "$s" "$(cat "$S/$s.ok")"
       elif [ -e "$S/$s.failed" ]; then printf '  %-20s FAILED\n' "$s"
-      elif [ -e "$S/$s.started" ] && alive; then printf '  %-20s running for %s min\n' "$s" $((($(date +%s) - $(cat "$S/$s.started")) / 60))
+      elif [ -e "$S/$s.started" ] && [ -n "$a" ]; then printf '  %-20s running for %s min\n' "$s" $((($(date +%s) - $(cat "$S/$s.started")) / 60))
       else printf '  %-20s -\n' "$s"; fi
     done
-    alive || { h=$(other) && echo "  started on $h: only there can I see whether it is still running"; } || echo "  nothing is running"
+    echo "  ${a:-nothing is running}"
     for s in $STEPS; do
+      [ "${s%%_*}" -ge "$from" ] || continue
       if [ -e "$S/$s.ok" ]; then printf '\n######## %s\n' "$s"; short "$s"
       elif [ -e "$S/$s.failed" ]; then printf '\n######## %s FAILED, end of %s:\n' "$s" "$S/$s.log"; tail -n 15 "$S/$s.log"
       elif [ -e "$S/$s.started" ]; then printf '\n######## %s so far\n' "$s"; tail -n 4 "$S/$s.log"; fi

@@ -14,8 +14,8 @@
 # These are ages at which gene copies parted. Where lineages sorted slowly (low
 # q1), the species parted somewhat later than their genes.
 #
-# IN   DR/dating_super/ (DR37), DR/out/DR36_draw.csv, DR/out/DR35_pieces.csv,
-#      DR/out/DR35_shared.csv
+# IN   DR/dating_super/ (DR37), DR/out/DR36_draw.csv, DR35_pieces.csv,
+#      DR35_copies.csv, DR39_is_it_real.csv
 # OUT  DR/out/DR38_ages.csv, DR/fig/trees/*.png
 # ============================================================================
 .p <- grep("micromamba_envs/smk", .libPaths(), value=TRUE); if (length(.p)) .libPaths(.p)
@@ -39,29 +39,46 @@ draw_tree <- function(which, file, w, h, title, sub, right) {
   XM <- max(D$x); canvas(file, w, h); plot(NA, xlim=c(-.045, right)*XM, ylim=c(nt + 1.6, -2.1), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); z <- D[D$parent > 0, ]; segments(D$x[at(z$parent)], z$y, z$x, z$y, col=CL[z$k], lwd=3.2, lend=1)
   for (k in D$node[D$name == ""]) { y <- D$y[D$parent == k]; segments(D$x[at(k)], min(y), D$x[at(k)], max(y), col=CL[D$k[at(k)]], lwd=3.2, lend=2) }
   tp <- D[D$name != "", ]; q <- nice(tp$name); text(tp$x + .012*XM, tp$y, ifelse(is.na(q$sub), q$sp, paste0(q$sp, "  ", q$sub)), adj=c(0,.5), font=3, cex=.95, col=INK)
-  i <- which(D$name == "" & !is.na(D$q1)); rim(D$x[i] - .006*XM, D$y[i] - .13, sprintf("%.2f", D$q1[i]), adj=c(1,0), cex=.78, font=2); j <- i[!is.na(D$chromosomes[i])]; if (length(j)) rim(D$x[j] - .006*XM, D$y[j] + .16, sprintf("%d/%d", D$chromosomes[j], D$of[j]), SUB, adj=c(1,1), cex=.72)
+  i <- which(D$name == "" & !is.na(D$q1)); rim(D$x[i] - .006*XM, D$y[i] - .13, sprintf("%.2f", D$q1[i]), adj=c(1,0), cex=.78, font=2)
   text(-.02*XM, -1.55, title, adj=c(0,.5), font=2, cex=1.2, col=INK); for (r in seq_along(sub)) text(-.02*XM, -1.05 + .42*(r-1), sub[r], adj=c(0,.5), cex=.68, col=SUB)
   if (real) { segments(0, nt + 1.1, .05, nt + 1.1, lwd=2, col=INK); text(.06, nt + 1.1, "0.05 substitutions per site", cex=.7, col=SUB, adj=c(0,.5)) }; have <- intersect(c("A","Ap","B"), D$k); legend(XM*(right - .16), .2, c(A="A", Ap="A\u2032", B="B")[have], lwd=4, col=CL[have], bty="n", cex=.9); stamp(); invisible(dev.off()); cat("  wrote DR/fig/trees/", file, "\n", sep="") }
 draw_tree("species", "1_species_tree.png", 8.4, 6, "Species tree with the new labels, A and B as units", c("ASTRAL-Pro on gene trees with every copy. Number: share of quartets that agree with the branch (0.33 = no signal).", "Branch lengths mean nothing here."), 1.36)
-draw_tree("super", "2_super_tree.png", 10, 7.8, "Every subgenome as a tip of its own", c("ASTRAL-Pro on gene trees with every copy. Bold: share of quartets that agree with the branch (0.33 = no signal).", "Below it: on how many ancestral chromosomes, each taken alone, the group comes out. Lengths: all loci joined end to end."), 1.36)
+draw_tree("super", "2_super_tree.png", 10, 7.8, "Every subgenome as a tip of its own", c("ASTRAL-Pro on gene trees with every copy. Number: share of quartets that agree with the branch (0.33 = no signal).", "Branch lengths: all loci joined end to end."), 1.36)
 
-# ---- figure 3: A, A' and B along the chromosomes, and who shares A and A'
-PC <- read_csv("DR/out/DR35_pieces.csv", show_col_types=FALSE); BLK <- read_csv("DR/out/DR02_blocks.csv", show_col_types=FALSE); SH <- read_csv("DR/out/DR35_shared.csv", show_col_types=FALSE); core <- c("Drosera_capensis","Drosera_binata","Drosera_paradoxa","Drosera_scorpioides")
-num <- function(c) as.integer(sub("\\D*(\\d+).*", "\\1", c)); GREY <- "#E4E2DC"; PALE <- "#CFE3DA"
-canvas("3_A_and_A2_on_the_chromosomes.png", 11, 8.2); plot.new(); par(fig=c(0,1,0,1), new=TRUE); plot(NA, xlim=0:1, ylim=0:1, axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); text(.02, .975, "The two A copies of the core species, told apart by the other species", adj=c(0,.5), font=2, cex=1.1, col=INK)
+# ---- figure 3: A, A' and B along the chromosomes of all five species
+PC <- read_csv("DR/out/DR35_pieces.csv", show_col_types=FALSE) %>% select(genome, chr, from, to, lineage); BLK <- read_csv("DR/out/DR02_blocks.csv", show_col_types=FALSE); CP <- read_csv("DR/out/DR35_copies.csv", show_col_types=FALSE)
+num <- function(c) as.integer(sub("\\D*(\\d+).*", "\\1", c)); GREY <- "#E4E2DC"; PALE <- "#CFE3DA"; all5 <- c("Drosera_capensis","Drosera_binata","Drosera_regia","Drosera_paradoxa","Drosera_scorpioides")
+RP <- BLK %>% filter(genome == "Drosera_regia", label == "A") %>% select(genome, chr, from=first_mb, to=last_mb); RP$lineage <- vapply(seq_len(nrow(RP)), function(i) { k <- CP$lineage[CP$genome == "Drosera_regia" & CP$chr == RP$chr[i] & CP$mb >= RP$from[i] & CP$mb <= RP$to[i]]; k <- k[!is.na(k)]; if (length(k)) names(sort(-table(k)))[1] else NA_character_ }, ""); PC <- bind_rows(PC, RP)
+canvas("3_A_and_A2_on_the_chromosomes.png", 11, 8.6); plot.new(); par(fig=c(0,1,0,1), new=TRUE); plot(NA, xlim=0:1, ylim=0:1, axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); text(.02, .975, "A, A\u2032 and B along the chromosomes", adj=c(0,.5), font=2, cex=1.2, col=INK)
 key <- c("A", "A\u2032", "A or A\u2032, open", "B", "no label"); x0 <- .985 - rev(cumsum(rev(strwidth(key, cex=.8) + .035))); rect(x0, .967, x0 + .014, .983, col=c(CL[["A"]], CL[["Ap"]], PALE, CL[["B"]], GREY), border=NA); text(x0 + .019, .975, key, adj=c(0,.5), cex=.8, col=INK)
-nc <- vapply(core, function(g) n_distinct(BLK$chr[BLK$genome == g]), 0L); cols <- list(1, 2:4); box <- list(c(.02,.49,.30,.93), c(.52,.99,.30,.93))
-for (cc in 1:2) { g_ <- core[cols[[cc]]]; tot <- sum(nc[cols[[cc]]] + 2.2); y1 <- box[[cc]][4]
-  for (g in g_) { h <- (nc[[g]] + 2.2)/tot*(box[[cc]][4] - box[[cc]][3]); b <- BLK[BLK$genome == g, ]; ch <- unique(b$chr); ch <- ch[order(num(ch), ch)]; end <- max(b$last_mb); par(fig=c(box[[cc]][1], box[[cc]][2], y1 - h, y1), new=TRUE); y1 <- y1 - h
+nc <- vapply(all5, function(g) n_distinct(BLK$chr[BLK$genome == g]), 0L); cols <- list(1:2, 3:5); box <- list(c(.02,.49,.02,.94), c(.52,.99,.02,.94)); unit <- (.94 - .02)/max(vapply(cols, function(k) sum(nc[k] + 2.2), 0))
+for (cc in 1:2) { y1 <- box[[cc]][4]
+  for (g in all5[cols[[cc]]]) { h <- (nc[[g]] + 2.2)*unit; b <- BLK[BLK$genome == g, ]; ch <- unique(b$chr); ch <- ch[order(num(ch), ch)]; end <- max(b$last_mb); par(fig=c(box[[cc]][1], box[[cc]][2], y1 - h, y1), new=TRUE); y1 <- y1 - h
     plot(NA, xlim=c(-.09, 1.01)*end, ylim=c(length(ch) + .8, -1.1), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); text(-.09*end, -.55, sub("Drosera_", "D. ", g), adj=c(0,.5), font=4, cex=.9, col=INK); s <- pretty(c(0, end/4), 2)[2]; segments(end - s, -.55, end, -.55, lwd=1.5, col=SUB); text(end - s - .01*end, -.55, paste(s, "Mb"), adj=c(1,.5), cex=.62, col=SUB)
     for (i in seq_along(ch)) { u <- b[b$chr == ch[i], ]; stop_ <- max(u$last_mb); text(-.012*end, i, sub("_.*", "", ch[i]), adj=c(1,.5), cex=.58, col=SUB); bar <- function(x0, x1, col) rect(x0, i - .32, pmin(x1, stop_), i + .32, col=col, border=NA); bar(0, stop_, GREY)
       for (r in seq_len(nrow(u))) if (u$label[r] == "B") bar(u$lo[r], u$hi[r], CL[["B"]]) else if (u$label[r] == "A") {                  # an A block: its pieces fill it from border to border
         v <- PC[PC$genome == g & PC$chr == ch[i] & (PC$from + PC$to)/2 >= u$lo[r] & (PC$from + PC$to)/2 <= u$hi[r], ]; v <- v[order(v$from), ]; n <- nrow(v); if (n == 0) { bar(u$lo[r], u$hi[r], PALE); next }
         cut <- if (n > 1) (v$to[-n] + v$from[-1])/2 else numeric(0); bar(c(u$lo[r], cut), c(cut, u$hi[r]), ifelse(is.na(v$lineage), PALE, CL[v$lineage])) } } } }
-par(fig=c(.02,.99,.0,.27), new=TRUE); n <- nrow(SH); plot(NA, xlim=c(-62, 122), ylim=c(n + 1.55, -.75), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); text(-62, -.35, "Shared? Half of the loci decide which side a piece is on, the other half votes", adj=c(0,.5), font=2, cex=.9, col=INK); segments(50, .45, 50, n + .55, lty=3, col=INK); segments(0, n + .55, 100, n + .55, col="#A9A7A0"); for (v in c(0,25,50,75,100)) text(v, n + .85, paste0(v, "%"), cex=.65, col=SUB)
-for (i in seq_len(n)) { text(-62, i, SH$question[i], adj=c(0,.5), cex=.78, col=INK); if (is.na(SH$fit[i])) { text(2, i, "too few loci", adj=c(0,.5), cex=.7, col=SUB); next }; r <- as.numeric(strsplit(SH$range[i], " to ")[[1]]); segments(r[1], i, r[2], i, lwd=5, col="#C9C7C1", lend=1); points(SH$fit[i], i, pch=19, cex=1.2, col=INK); text(r[2] + 1.5, i, sprintf("%.0f%% of %s loci", SH$fit[i], format(SH$loci[i], big.mark=",")), adj=c(0,.5), cex=.68, col=SUB) }
-text(50, n + 1.27, "votes that fit. 50% = no side, not shared", cex=.7, col=SUB); stamp(); invisible(dev.off()); cat("  wrote DR/fig/trees/3_A_and_A2_on_the_chromosomes.png\n")
+stamp(); invisible(dev.off()); cat("  wrote DR/fig/trees/3_A_and_A2_on_the_chromosomes.png\n")
 
+# ---- figure 6: what the gene trees say about regia (DR39). Three answers are possible at every locus; one in three each if there is nothing to find
+if (file.exists("DR/out/DR39_is_it_real.csv")) { AN <- read_csv("DR/out/DR39_is_it_real.csv", show_col_types=FALSE); K3 <- function(what) tabulate(AN$r[AN$test == what], 3); COR <- "#2E6FB0"; DIO <- "#6A4C93"; MID <- "#8F8D86"; X <- c(20, 40, 60); BW <- 13.5; S <- .165
+  canvas("6_who_is_next_to_regia.png", 9.6, 8.2); plot(NA, xlim=c(0, 96), ylim=c(82, 0), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); text(2, 3.2, "What the gene trees say about D. regia", adj=c(0,.5), font=2, cex=1.3, col=INK); text(2, 6.3, "Share of loci that give each answer. Dashed line: 33%, what you get when there is nothing to find", adj=c(0,.5), cex=.82, col=SUB)
+  line <- function(x0, y0, x1, y1) segments(x0, y0, x1, y1, lwd=2.4, col=INK, lend=2)
+  icon <- function(x, y, tips) { ys <- y + c(-2.3, 0, 2.3); line(x + 2.5, ys[1], x + 4.7, ys[1]); line(x + 2.5, ys[2], x + 4.7, ys[2]); line(x + 2.5, ys[1], x + 2.5, ys[2]); line(x + .7, y - 1.15, x + 2.5, y - 1.15); line(x + .7, y - 1.15, x + .7, ys[3]); line(x + .7, ys[3], x + 4.7, ys[3]); text(x + 5.4, ys, tips, adj=c(0,.5), cex=.82, font=ifelse(tips == "core", 1, 3), col=INK) }
+  icon4 <- function(x, y, tips) { ys <- y + c(-3.1, -1.03, 1.03, 3.1); for (i in 1:4) line(x + 2.2, ys[i], x + 4.1, ys[i]); for (i in c(1, 3)) { line(x + 2.2, ys[i], x + 2.2, ys[i + 1]); line(x + .5, mean(ys[i + 0:1]), x + 2.2, mean(ys[i + 0:1])) }; line(x + .5, mean(ys[1:2]), x + .5, mean(ys[3:4])); text(x + 4.8, ys, tips, adj=c(0,.5), cex=.82, col=INK) }
+  row3 <- function(y, k, cols, chip, big, say) { v <- 100*k/sum(k); rect(2, y - 6.2, 3.2, y - .6, col=chip, border=NA); text(4.4, y - 4.6, big, adj=c(0,.5), font=2, cex=1.2, col=INK); text(4.4, y - 1.7, paste(format(sum(k), big.mark=","), "loci"), adj=c(0,.5), cex=.82, col=SUB); rect(X, y - v*S, X + BW, y, col=cols, border=NA); inside <- v > 20
+    segments(X[1] - 1.5, y, X[3] + BW + 1.5, y, col=INK); z <- y - 100/3*S; for (i in 1:3) { l <- X[i] - (if (i == 1) 1.5 else 3.25); r <- X[i] + BW + (if (i == 3) 1.5 else 3.25); if (v[i] < 100/3) segments(l, z, r, z, lty=3, col=INK) else { segments(l, z, X[i], z, lty=3, col=INK); segments(X[i] + BW, z, r, z, lty=3, col=INK) } }
+    text(X + BW/2, ifelse(inside, y - v*S + 1.9, y - v*S - 1.5), sprintf("%.0f%%", v), font=2, cex=1, col=ifelse(inside, "white", SUB)); text(77, y - 8.3, say, adj=c(0,1), cex=.8, col=INK) }
+  reading <- function(k) { o <- order(-k); who <- c("Next to Dionaea.", "Next to the core species.", "Dionaea and the core\nare next to each other.")[o[1]]; if (binom.test(k[o[1]], sum(k), 1/3)$p.value > .01) "No clear answer." else if (binom.test(k[o[2]], k[o[2]] + k[o[3]])$p.value > .01) paste0(who, "\nThe two other answers\nare equally rare: that is\nslow sorting (ILS).") else "Two answers compete.\nWith slow sorting alone\nthe two smaller bars\nwould be equal." }
+  tint <- function(k) { o <- order(-k); two <- binom.test(k[o[2]], k[o[2]] + k[o[3]])$p.value <= .01; z <- rep(MID, 3); z[o[1]] <- c(DIO, COR, INK)[o[1]]; if (two) z[o[2]] <- c(DIO, COR, INK)[o[2]]; z }
+  text(2, 11.2, "1  regia, Dionaea and the core species: who is next to whom?", adj=c(0,.5), font=2, cex=1, col=INK); icon(X[1] + .8, 17, c("regia","Dionaea","core")); icon(X[2] + .8, 17, c("regia","core","Dionaea")); icon(X[3] + .8, 17, c("Dionaea","core","regia"))
+  for (l in c("A","B")) { k <- K3(paste("regia, Dionaea, core in", l)); if (sum(k) > 20) row3(if (l == "A") 32.5 else 46.5, k, tint(k), CL[[l]], l, reading(k)) }
+  text(2, 53.4, "2  regia's two A copies and the two of a core species: who is next to whom?", adj=c(0,.5), font=2, cex=1, col=INK); icon4(X[1] + .8, 60, c("regia A","core A","regia A\u2032","core A\u2032")); icon4(X[2] + .8, 60, c("regia A","core A\u2032","regia A\u2032","core A")); icon4(X[3] + .8, 60, c("regia A","regia A\u2032","core A","core A\u2032"))
+  k <- K3("regia and core, two A copies each"); if (sum(k) > 20) { b <- which.max(k); row3(77.5, k, ifelse(1:3 == b, COR, MID), CL[["Ap"]], "A and A\u2032", if (b == 1) "regia's A\u2032 belongs\nwith the core's A\u2032.\nHad regia made its own\nsecond A, the right bar\nwould be the tallest." else if (b == 3) "regia and the core species\nmade their second A\neach on their own." else "No clear answer.") }
+  stamp(); invisible(dev.off()); cat("  wrote DR/fig/trees/6_who_is_next_to_regia.png\n") }
+
+if ("pictures" %in% commandArgs(TRUE)) quit(status=0)                     # Rscript DR/DR38_tree_figures.R pictures: only those that need no dates
 if (!file.exists(file.path(W, "nodes.csv"))) { cat("  no dating yet\n"); quit(status=0) }
 hr("1. DO THE CHAINS AGREE?")
 N <- read_csv(file.path(W, "nodes.csv"), show_col_types=FALSE) %>% mutate(name=ifelse(is.na(name), "", name)); IN <- N %>% filter(kind != "tip") %>% mutate(col=paste0("t_n", node))
