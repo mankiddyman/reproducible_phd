@@ -1,7 +1,0 @@
-# who is next to regia's B in made-up genomes whose history is known? Genes, counted by DR44 like the real ones: only trees with A and B apart
-# all 15 genomes made for these three histories (6, 5 and 4), 5,900 loci each, with the speeds, losses and slow sorting of the real plants
-# in 5 of them the core species also change their base composition, which pulls their copies outwards. The simulator is not in this repository yet
-history,dionaea,core,neither
-every gene from|Dionaea's side,1580,864,836
-every gene from the|core species' side,859,1370,794
-half of the genes|from each side,861,819,571

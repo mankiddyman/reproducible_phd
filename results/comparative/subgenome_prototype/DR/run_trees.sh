@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# run_trees.sh -- from the finished labels to A against A', the species tree, the super tree and the time tree
+# run_trees.sh -- from the finished labels to A against A', the trees, the made-up plants, regia's origin and the dates
 #
 #   bash DR/run_trees.sh start [cores]    as a Slurm job (120 cores). Watch it with squeue; it continues where the last run stopped
 #   bash DR/run_trees.sh run [cores]      here and now: the prompt comes back when everything is done
 #   bash DR/run_trees.sh status [step]    what is done, and the results; with a number, only from that step on
 #
 # Marks and logs are in DR/steps_trees. To repeat a step, delete its mark (.ok) and the marks of the steps after it.
+# When it is done, every printed table is in one file: DR/RESULTS.txt
 ROOT=${REPO:-/netscratch/dep_mercier/grp_marques/Aaryan/reproducible_phd}
 export SUBG_BASE=$ROOT/results/comparative/subgenome_prototype
 cd "$SUBG_BASE" || exit 1
 S=DR/steps_trees; mkdir -p "$S"; J=${2:-120}
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1            # or every R process opens a thread per core
-STEPS="1_labels 2_gene_trees 3_two_A 4_super_tree 5_dating 6_tree_figures 7_phasing_figures"
+STEPS="1_labels 2_gene_trees 3_two_A 4_super_tree 5_made_up_plants 6_regia 7_phasing_figures 8_dating 9_tree_figures"
 queued() { local j; j=$(cat "$S/job" 2> /dev/null) && [ -n "$j" ] && squeue -h -j "$j" -o "Slurm job %i: %T %N, %M" 2> /dev/null | grep .; }      # PENDING or RUNNING, where, how long
 by_hand() { local p h; read -r p h 2> /dev/null < "$S/pid" && [ "$h" = "$(hostname)" ] && kill -0 "$p" 2> /dev/null && echo "running on $h without Slurm (process $p)"; }
 alive() { queued || by_hand; }
@@ -20,13 +21,20 @@ do_1_labels() { Rscript DR/DR02_label.R; }
 do_2_gene_trees() { python3 DR/DR34_gene_trees.py "$J"; }
 do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
 do_4_super_tree() { python3 DR/DR36_super_tree.py "$J"; }
-do_5_dating() { python3 DR/DR37_dating.py "$J"; }
-do_6_tree_figures() { Rscript DR/DR38_tree_figures.R; }
+do_5_made_up_plants() { python3 DR/DR45_made_up_plants.py "$J"; }
+do_6_regia() { Rscript DR/DR44_regia_figures.R; }
 do_7_phasing_figures() {
   local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
   cp DR/fig/DR21h_no_C.png DR/fig/paper/6_no_third_subgenome.png
 }
-needs() { case $1 in 1*) ;; 2* | 7*) echo 1_labels ;; 3*) echo 2_gene_trees ;; 4*) echo 3_two_A ;; *) echo 4_super_tree ;; esac; }
+do_8_dating() { python3 DR/DR37_dating.py "$J"; }
+do_9_tree_figures() { Rscript DR/DR38_tree_figures.R; }
+needs() { case $1 in 1* | 5*) ;; 2* | 7*) echo 1_labels ;; 3*) echo 2_gene_trees ;; 4* | 6*) echo 3_two_A ;; *) echo 4_super_tree ;; esac; }
+results() {                                                                  # everything that was printed, in one file
+  echo "Printed results, $(date '+%d %B %Y, %H:%M'), code: commit $(git -C "$ROOT" log -1 --format=%h 2> /dev/null)"
+  local s; for s in $STEPS; do [ -e "$S/$s.ok" ] || { printf '\n\n######## %s: not finished\n' "$s"; continue; }; printf '\n\n######## %s\n' "$s"; cat "$S/$s.log"; done
+  for s in 3_loci 4_sequences 5_align 7_trees; do [ -s "DR/steps/$s.log" ] && { printf '\n\n######## before that: DR/steps/%s.log, the end\n' "$s"; tail -n 40 "DR/steps/$s.log"; }; done
+}
 short() {                                                                    # what of a log goes into the report
   case $1 in
     1*) grep -E 'stretches:|blocks:|without a label:' ;;
@@ -38,7 +46,7 @@ short() {                                                                    # w
 tools() {                                                                    # is everything there on this machine? A compute node can lack what the login node has
   local bad="" t f
   for t in python3 Rscript astral-pro; do command -v $t > /dev/null || bad="$bad $t"; done
-  for f in /usr/bin/mcmctree /usr/bin/baseml /opt/share/software/bin/iqtree2; do [ -x $f ] || bad="$bad $f"; done
+  for f in /usr/bin/mcmctree /usr/bin/baseml /usr/bin/yn00 /opt/share/software/bin/iqtree2; do [ -x $f ] || bad="$bad $f"; done
   for f in DR/out/DR02a_small_trees.csv DR/locus_meta.tsv ../genespace/results/combBed.txt fractionation_by_chrpair.csv; do [ -s $f ] || bad="$bad $f"; done
   Rscript -e 'for (p in c("dplyr","readr","tidyr")) stopifnot(requireNamespace(p, quietly=TRUE)); stopifnot(capabilities("cairo"))' > /dev/null 2>&1 || bad="$bad R-packages"
   [ -z "$bad" ] || { echo "  *** missing on $(hostname):$bad (is the smk environment active?) ***"; return 1; }
@@ -63,7 +71,7 @@ case ${1:-} in
       if "do_$s" > "$S/$s.log" 2>&1; then echo $(((SECONDS - t + 30) / 60)) > "$S/$s.ok"; else touch "$S/$s.failed"; echo "  *** $s failed ***"; fi
       rm -f "$S/$s.started"
     done
-    echo "$(date '+%d %b %H:%M') end" ;;
+    results > DR/RESULTS.txt; echo "$(date '+%d %b %H:%M') end. Every printed table: DR/RESULTS.txt" ;;
   status)
     a=$(alive); from=${2:-1}
     for s in $STEPS; do
@@ -79,5 +87,5 @@ case ${1:-} in
       elif [ -e "$S/$s.failed" ]; then printf '\n######## %s FAILED, end of %s:\n' "$s" "$S/$s.log"; tail -n 15 "$S/$s.log"
       elif [ -e "$S/$s.started" ]; then printf '\n######## %s so far\n' "$s"; tail -n 4 "$S/$s.log"; fi
     done ;;
-  *) sed -n '2,8s/^# \{0,1\}//p' DR/run_trees.sh ;;
+  *) sed -n '2,9s/^# \{0,1\}//p' DR/run_trees.sh ;;
 esac

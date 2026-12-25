@@ -31,11 +31,11 @@
 #             closer to a core species' copies with the same label?
 #
 # IN   DR/out/DR34_distances.csv, DR35_copies.csv, DR02_blocks.csv,
-#      DR02_blocks_without_label.csv, DR/in_silico_votes.csv (the same votes in
-#      made-up genomes)
+#      DR02_blocks_without_label.csv, DR45_votes.csv (made-up plants)
 # OUT  DR/out/DR44_votes.csv
-#      DR/fig/trees/7_regia_along_the_chromosomes.png, 8_which_side.png
+#      DR/fig/trees/7_regia_along_the_chromosomes.png, 8_one_winner_or_two.png
 # RUN  Rscript DR/DR44_regia_figures.R        under a minute
+#      Rscript DR/DR44_regia_figures.R votes  only the votes (DR45 does this)
 # ============================================================================
 .p <- grep("micromamba_envs/smk", .libPaths(), value=TRUE); if (length(.p)) .libPaths(.p)
 suppressPackageStartupMessages({ library(dplyr); library(readr); library(tidyr) })
@@ -47,18 +47,18 @@ BLK <- read_csv("DR/out/DR02_blocks.csv", show_col_types=FALSE) %>% filter(genom
 
 # ---- path lengths in the gene trees, unit against unit (mean over capensis' twins): d[locus, unit, unit]
 E <- D %>% inner_join(C %>% select(locus, a=tip, sa=sub), by=c("locus","a")) %>% inner_join(C %>% select(locus, b=tip, sb=sub), by=c("locus","b")); E <- bind_rows(E, E %>% rename(sa=sb, sb=sa)) %>% group_by(locus, sa, sb) %>% summarise(d=mean(d)) %>% ungroup()
-L <- sort(unique(E$locus)); U <- sort(unique(C$sub)); d <- array(NA_real_, c(length(L), length(U), length(U)), list(NULL, U, U)); d[cbind(match(E$locus, L), match(E$sa, U), match(E$sb, U))] <- E$d; has <- function(u) L %in% C$locus[C$sub %in% u]
+L <- sort(unique(E$locus)); U <- sort(unique(C$sub)); d <- array(NA_real_, c(length(L), length(U), length(U)), list(NULL, U, U)); d[cbind(match(E$locus, L), match(E$sa, U), match(E$sb, U))] <- E$d
 # four copies in a tree: which two pairs? 1 = regia + Dionaea, 2 = regia + core, 3 = Dionaea + core, NA = one of them is missing, or a tie
 pairs_of <- function(r, x, y, z) { s <- cbind(d[, r, x] + d[, y, z], d[, r, y] + d[, x, z], d[, x, y] + d[, r, z]); m <- pmin(s[,1], s[,2], s[,3]); one <- rowSums(s < m + TIE); w <- max.col(-replace(s, is.na(s), 1e9), ties.method="first"); ifelse(is.na(one) | one != 1, NA, w) }
 half <- function(p) intersect(c("Nepenthes", if (p == "B") c("Dionaea_A", paste0(rep(c("regia", core), each=2), c("_A","_Ap"))) else paste0(c("Dionaea","regia", core), "_B")), U)
-vote <- function(p, species=core, only=rep(TRUE, length(L))) { n <- matrix(0, length(L), 3); for (s in species) for (z in half(p)) { w <- pairs_of(paste0("regia_", p), if (p == "B") "Dionaea_B" else "Dionaea_A", paste0(s, "_", p), z); i <- which(!is.na(w) & only); n[cbind(i, w[i])] <- n[cbind(i, w[i])] + 1 }
+vote <- function(p) { n <- matrix(0, length(L), 3); for (s in core) for (z in half(p)) { w <- pairs_of(paste0("regia_", p), if (p == "B") "Dionaea_B" else "Dionaea_A", paste0(s, "_", p), z); i <- which(!is.na(w)); n[cbind(i, w[i])] <- n[cbind(i, w[i])] + 1 }
   top <- pmax(n[,1], n[,2], n[,3]); ifelse(top > 0 & rowSums(n == top) == 1, max.col(n, ties.method="first"), NA) }
 speed <- function(p) { k <- combn(core, 2); rowMeans(apply(k, 2, function(q) { x <- d[, paste0(q[1], "_", p), paste0(q[2], "_", p)]; log2(pmax(x, 1e-3)/median(x, na.rm=TRUE)) }), na.rm=TRUE) }
 V <- bind_rows(lapply(PARTS, function(p) data.frame(locus=L, part=p, vote=vote(p), speed=speed(p)) %>% filter(!is.na(vote)) %>% mutate(speed=ifelse(is.finite(speed), speed, NA), third=c("slow","middle","fast")[pmin(3, 1 + floor(3*(rank(speed, ties.method="first", na.last="keep") - .5)/sum(!is.na(speed))))])))
 # trees with A and B apart: for any two A copies and any two B copies, the A copies pair up and the B copies pair up
 AA <- intersect(c("Dionaea_A", paste0(rep(c("regia", core), each=2), c("_A","_Ap"))), U); BB <- intersect(paste0(c("Dionaea","regia", core), "_B"), U); apart <- rep(TRUE, length(L)); ka <- combn(AA, 2); kb <- combn(BB, 2)
 for (i in seq_len(ncol(ka))) for (j in seq_len(ncol(kb))) { a <- ka[, i]; b <- kb[, j]; x <- pmin(d[, a[1], b[1]] + d[, a[2], b[2]], d[, a[1], b[2]] + d[, a[2], b[1]]) - d[, a[1], a[2]] - d[, b[1], b[2]]; apart <- apart & (is.na(x) | x > TIE) }
-V$apart <- apart[match(V$locus, L)]; write_csv(V, "DR/out/DR44_votes.csv")
+V$apart <- apart[match(V$locus, L)]; write_csv(V, "DR/out/DR44_votes.csv"); if ("votes" %in% commandArgs(TRUE)) quit(status=0)
 
 # ---- the numbers
 tally3 <- function(v) tabulate(v, 3); pc <- function(k) round(100*k/sum(k)); pf <- function(p) ifelse(p < .001, sprintf("%.0e", p), sprintf("%.3f", p)); losers <- function(k) { s <- sort(k, decreasing=TRUE); pf(binom.test(s[2], s[2] + s[3])$p.value) }
@@ -71,7 +71,7 @@ cat(sprintf("\n  A and B sit in the same plants, so a plain split gives both the
 own <- function(P, Q) { u <- function(p, l) if (p == "core") paste0(core, l) else paste0(p, l); n <- matrix(0, length(L), 3); for (p in u(P, "")) for (q in u(Q, "")) for (a in intersect(paste0(p, c("_A","_Ap")), U)) for (b in intersect(paste0(q, c("_A","_Ap")), U)) { w <- pairs_of(a, b, paste0(p, "_B"), paste0(q, "_B")); i <- which(!is.na(w)); n[cbind(i, w[i])] <- n[cbind(i, w[i])] + 1 }
   top <- pmax(n[,1], n[,2], n[,3]); k <- tally3(ifelse(top > 0 & rowSums(n == top) == 1, max.col(n, ties.method="first"), NA)); data.frame(plants=paste(P, "and", Q), genes=sum(k), `A with A, B with B %`=round(100*k[1]/sum(k), 1), `own two side by side %`=round(100*k[2]/sum(k), 1), `crosswise %`=round(100*k[3]/sum(k), 1), check.names=FALSE) }
 O <- bind_rows(own("Dionaea","regia"), own("Dionaea","core"), own("regia","core")); x <- O[[4]] - O[[5]]; cat("\n  has a plant's A copy overwritten its B copy, or the other way round? Then its own two sit side by side, more often than crosswise:\n\n"); pr(O)
-cat(sprintf("\n  too often side by side: Dionaea %.0f%%, regia %.0f%%, core species %.0f%%. Dionaea in made-up plants: -1 to 6%% without overwriting, 11%% where 12%% of its B copies are overwritten\n", (x[1] + x[2] - x[3])/2, (x[1] + x[3] - x[2])/2, (x[2] + x[3] - x[1])/2))
+cat(sprintf("\n  too often side by side: Dionaea %.0f%%, regia %.0f%%, core species %.0f%%\n", (x[1] + x[2] - x[3])/2, (x[1] + x[3] - x[2])/2, (x[2] + x[3] - x[1])/2))
 
 # ---- where the copies are, and which of them carry a label from next door
 G <- C %>% filter(genome == "Drosera_regia") %>% mutate(part=sub("regia_", "", sub), i=block_of(BLK, genome, chr, mb), inside=mb >= BLK$first_mb[i] & mb <= BLK$last_mb[i])
@@ -99,13 +99,13 @@ s <- pretty(c(0, far/4), 2)[2]; y <- Y(n) + .42; segments(X(far - s), y, X(far),
 y <- Y(n) + c(.62, 1.02, 1.42); segments(8.0, y[1] - .28, 12.45, y[1] - .28, col=MID <- "#B9B6AD"); tx(8.18, y[1], "All genes, %", INK, .8, 1); tx(8.18, y[2], "Without the fastest third, %", INK, .8, 1); tx(8.18, y[3], "Only trees with A and B apart, %", INK, .8, 1); for (j in 1:3) { v <- V[V$part == PARTS[j], ]; bar(j, y[1], v$vote, .13, TRUE); bar(j, y[2], v$vote[v$third %in% c("slow","middle")], .13, TRUE); bar(j, y[3], v$vote[v$apart], .13, TRUE) }
 tx(8.30, y[3] + .36, "Grey: next to neither, the core species and Dionaea sit together. Dotted: 33%, by chance.", SUB, .62); tx(8.30, y[3] + .54, "Dionaea has no A\u2032. For A\u2032 it stands with its A.", SUB, .62); invisible(dev.off())
 
-# ---- 8: the shares, next to what made-up genomes give
-S <- read_csv("DR/in_silico_votes.csv", comment="#", show_col_types=FALSE)
-png("DR/fig/trees/8_which_side.png", width=11*160, height=6.6*160, res=160, type="cairo"); par(mar=c(0,0,0,0), xpd=NA, family="sans", fg=INK); plot(NA, xlim=c(0, 11), ylim=c(6.6, 0), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i")
-tx(.2, .3, "Where do the three parts of D. regia come from?", cex=1.25, font=2); tx(.2, .62, "Share of genes that give each answer, only trees that keep A and B apart. Dashed: 33%, by chance", SUB, .8); if (nzchar(NOTE)) tx(10.8, .3, NOTE, "#B3261E", .9, 1, font=2)
-ln <- function(x0, y0, x1, y1) segments(x0, y0, x1, y1, lwd=2, col=INK, lend=2); icon <- function(x, y, t) { ln(x + .2, y - .16, x + .36, y - .16); ln(x + .2, y, x + .36, y); ln(x + .2, y - .16, x + .2, y); ln(x + .05, y - .08, x + .2, y - .08); ln(x + .05, y - .08, x + .05, y + .16); ln(x + .05, y + .16, x + .36, y + .16); for (i in 1:3) tx(x + .41, y + c(-.16, 0, .16)[i], t[i], cex=.66, font=ifelse(t[i] == "core", 1, 3)) }
-three <- list(c("regia","Dionaea","core"), c("regia","core","Dionaea"), c("Dionaea","core","regia")); bars <- function(x0, y, k) { q <- 100*k/sum(k); x <- x0 + c(0, 1.15, 2.3); rect(x, y - q*.0205, x + .85, y, col=c(DIO, COR, "#B9B6AD"), border=NA); segments(x0 - .1, y, x0 + 3.25, y, col=INK); segments(x0 - .1, y - 100/3*.0205, x0 + 3.25, y - 100/3*.0205, lty=2, col=INK); tx(x + .425, y + .13, sprintf("%.0f%%", q), cex=.85, adj=.5, font=2) }
-XL <- 1.55; XR <- 7.15; tx(XL - .1, 1.02, "D. regia", cex=1, font=4); tx(5.25, 1.02, "Made-up plants with a known origin", cex=1, font=2); segments(5.0, .95, 5.0, 6.3, col="#D5D2C9"); for (i in 1:3) { icon(XL + c(0, 1.15, 2.3)[i] - .12, 1.45, three[[i]]); icon(XR + c(0, 1.15, 2.3)[i] - .12, 1.45, three[[i]]) }
-for (j in 1:3) { y <- 2.95 + (j - 1)*1.5; v <- V[V$part == PARTS[j] & V$apart, ]; rect(.2, y - .62, .32, y, col=CL[j], border=NA); tx(.42, y - .47, NAME[j], cex=1.25, font=2); tx(.42, y - .12, paste(format(nrow(v), big.mark=","), "genes"), SUB, .75); if (nrow(v)) bars(XL, y, tally3(v$vote))
-  s <- S[j, ]; tx(XR - 1.9, y - .56, strsplit(s$history, "|", fixed=TRUE)[[1]][1], cex=.8); tx(XR - 1.9, y - .36, strsplit(s$history, "|", fixed=TRUE)[[1]][2], cex=.8); bars(XR, y, c(s$dionaea, s$core, s$neither)) }
-invisible(dev.off()); cat("\n  wrote DR/out/DR44_votes.csv, DR/fig/trees/7_regia_along_the_chromosomes.png, 8_which_side.png\n")
+# ---- 8: one winner or two? All genes, next to made-up plants with a known history of regia's B (DR45)
+S <- if (file.exists("DR/out/DR45_votes.csv")) read_csv("DR/out/DR45_votes.csv", show_col_types=FALSE) %>% filter(part == "B", trees == "all") else NULL; HIS <- c(flytrap="every gene from|Dionaea's side", sundew="every gene from the|core species' side", both="half of the genes|from each side")
+png("DR/fig/trees/8_one_winner_or_two.png", width=12.2*160, height=4.45*160, res=160, type="cairo"); par(mar=c(0,0,0,0), xpd=NA, family="sans", fg=INK); plot(NA, xlim=c(0, 12.2), ylim=c(4.45, 0), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); GR <- "#B9B6AD"
+tx(.25, .32, "One winner, or two?", cex=1.25, font=2); tx(.25, .66, "Who is next to regia's copy? Share of all genes in %, from the gene tree of every locus (the input of ASTRAL). Dashed: 33%, by chance", SUB, .8); if (nzchar(NOTE)) tx(12, .32, NOTE, "#B3261E", .9, 1, font=2)
+three <- function(x0, k) { q <- 100*k/sum(k); x <- x0 + c(0, .56, 1.12); rect(x, 3.55 - q*.0312, x + .46, 3.55, col=c(DIO, COR, GR), border=NA); tx(x + .23, 3.39, sprintf("%.0f", q), c("white","white",INK), .9, .5, font=2); tx(x + .23, 3.68, c("q1","q2","q3"), SUB, .7, .5); segments(x0 - .05, 3.55, x0 + 1.63, 3.55, col=INK); segments(x0 - .05, 3.55 - 100/3*.0312, x0 + 1.63, 3.55 - 100/3*.0312, lty=2, col=INK) }
+tx(.35, 1.08, "Made-up plants with a known origin", cex=.95, font=2); tx(6.55, 1.08, "The real plant", cex=.95, font=2); segments(6.15, 1.02, 6.15, 3.82, col="#D5D2C9")
+if (!is.null(S)) for (j in 1:3) { x <- c(.35, 2.30, 4.25)[j]; h <- strsplit(HIS[j], "|", fixed=TRUE)[[1]]; tx(x, 1.48, h[1]); tx(x, 1.68, h[2]); z <- S[S$history == names(HIS)[j], ]; if (nrow(z)) three(x, c(sum(z$dionaea), sum(z$core), sum(z$neither))) }
+for (j in 1:3) { x <- c(6.55, 8.45, 10.35)[j]; v <- V$vote[V$part == PARTS[j]]; rect(x, 1.42, x + .17, 1.59, col=CL[j], border=NA); tx(x + .27, 1.505, paste0("regia's ", NAME[j]), cex=.9, font=2); tx(x + .27, 1.73, paste(format(length(v), big.mark=","), "genes"), SUB, .7); if (length(v)) three(x, tally3(v)) }
+x <- c(.35, 2.30, 4.75); rect(x, 4.03, x + .16, 4.19, col=c(DIO, COR, GR), border=NA); tx(x + .24, 4.11, c("q1: next to Dionaea", "q2: next to the core species", "q3: next to neither, those two sit together"))
+invisible(dev.off()); cat("\n  wrote DR/out/DR44_votes.csv, DR/fig/trees/7_regia_along_the_chromosomes.png, 8_one_winner_or_two.png\n")
