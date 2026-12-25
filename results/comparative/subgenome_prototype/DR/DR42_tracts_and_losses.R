@@ -81,6 +81,7 @@ i <- !is.na(rl) & !is.na(cl); if (sum(i) >= 30) { t <- table(factor(rl[i], c("A"
   cat("\n  regia and the core species, copy by copy:\n\n"); pr(data.frame(`both lost`=c("A","A'","B"), loci=diag(t), `by chance`=round(rowMeans(z), 1), p=(1 + rowSums(z >= diag(t)))/(NPERM_ + 1), check.names=FALSE)) }
 write_csv(RS, "DR/out/DR42_lost_copies.csv")
 
+if (!"figure" %in% commandArgs(TRUE)) quit(status=0)                      # the figure is now drawn by DR44, with A' and with trees in which neither side is favoured
 # ---- the figure: regia's chromosomes; above the line a tick for every locus next to the core species, below it one for every locus next to Dionaea
 INK <- "#262624"; SUB <- "#66645F"; CL <- c(A="#1D9E75", Ap="#86CDB2", B="#D85A30"); COR <- "#2E6FB0"; DIO <- "#6A4C93"; num <- function(c) as.integer(sub("\\D*(\\d+).*", "\\1", c)); NOTE <- Sys.getenv("FIG_NOTE")
 R$sub <- R$label; m <- C %>% filter(genome == "Drosera_regia", !is.na(lineage)) %>% mutate(b=block_of(R, genome, chr, mb)) %>% filter(!is.na(b)) %>% count(b, lineage) %>% arrange(b, desc(n)) %>% distinct(b, .keep_all=TRUE); R$sub[m$b] <- m$lineage
