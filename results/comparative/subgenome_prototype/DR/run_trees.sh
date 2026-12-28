@@ -4,6 +4,7 @@
 #   bash DR/run_trees.sh start [cores]    as a Slurm job (120 cores). Watch it with squeue; it continues where the last run stopped
 #   bash DR/run_trees.sh run [cores]      here and now: the prompt comes back when everything is done
 #   bash DR/run_trees.sh status [step]    what is done, and the results; with a number, only from that step on
+#   bash DR/run_trees.sh figures          draws the figures of the paper again and puts all of them, numbered, into DR/fig/final (two minutes)
 #
 # Marks and logs are in DR/steps_trees. To repeat a step, delete its mark (.ok) and the marks of the steps after it.
 # When it is done, every printed table is in one file: DR/RESULTS.txt
@@ -19,16 +20,37 @@ alive() { queued || by_hand; }
 
 do_1_labels() { Rscript DR/DR02_label.R; }
 do_2_gene_trees() { python3 DR/DR34_gene_trees.py "$J"; }
-do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
+do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins DR46_names_control; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
 do_4_super_tree() { python3 DR/DR36_super_tree.py "$J"; }
 do_5_made_up_plants() { python3 DR/DR45_made_up_plants.py "$J"; }
-do_6_regia() { Rscript DR/DR44_regia_figures.R; }
+do_6_regia() { Rscript DR/DR44_regia_figures.R && Rscript DR/DR48_regia_relatives.R; }
 do_7_phasing_figures() {
   local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
   cp DR/fig/DR21h_no_C.png DR/fig/paper/6_no_third_subgenome.png
 }
 do_8_dating() { python3 DR/DR37_dating.py "$J"; }
-do_9_tree_figures() { Rscript DR/DR38_tree_figures.R; }
+do_9_tree_figures() { Rscript DR/DR38_tree_figures.R && Rscript DR/DR47_time_network.R; }
+final() {                                                                    # the figures of the paper under their numbers
+  local to=DR/fig/final n=0 a b; rm -rf "$to.new"; mkdir -p "$to.new"
+  while read -r b a; do if [ -s "DR/fig/$a" ]; then cp "DR/fig/$a" "$to.new/$b.png"; n=$((n + 1)); else echo "  *** missing: DR/fig/$a ($b) ***"; fi; done <<'LIST'
+Fig1_how_a_gene_gets_its_label paper/1_how_a_gene_gets_its_label.png
+Fig2_two_parts_A_one_part_B paper/4_all_copies_kept.png
+Fig3a_A_A2_B_on_the_chromosomes trees/3_A_and_A2_on_the_chromosomes.png
+Fig3b_tree_of_all_subgenomes trees/2_super_tree.png
+Fig4_closest_relatives_of_regia trees/10_regia_closest_relatives.png
+Fig5_time_tree trees/4_time_tree.png
+S1_every_measured_gene paper/2_genes_and_segments.png
+S2_other_species_agree paper/3_other_species_agree.png
+S3_edges_of_the_blocks paper/5_edges.png
+S4_every_combination_of_copies paper/S4_every_combination.png
+S5_no_third_subgenome paper/6_no_third_subgenome.png
+S6_do_the_names_make_the_match trees/9_names_from_other_genes.png
+S7_which_history_gives_regias_B trees/11_which_history.png
+S8_regia_gene_by_gene trees/7_regia_along_the_chromosomes.png
+S9_three_clocks trees/5_three_clocks.png
+LIST
+  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 15 figures in $to"
+}
 needs() { case $1 in 1* | 5*) ;; 2* | 7*) echo 1_labels ;; 3*) echo 2_gene_trees ;; 4* | 6*) echo 3_two_A ;; *) echo 4_super_tree ;; esac; }
 results() {                                                                  # everything that was printed, in one file
   echo "Printed results, $(date '+%d %B %Y, %H:%M'), code: commit $(git -C "$ROOT" log -1 --format=%h 2> /dev/null)"
@@ -71,7 +93,7 @@ case ${1:-} in
       if "do_$s" > "$S/$s.log" 2>&1; then echo $(((SECONDS - t + 30) / 60)) > "$S/$s.ok"; else touch "$S/$s.failed"; echo "  *** $s failed ***"; fi
       rm -f "$S/$s.started"
     done
-    results > DR/RESULTS.txt; echo "$(date '+%d %b %H:%M') end. Every printed table: DR/RESULTS.txt" ;;
+    final; results > DR/RESULTS.txt; echo "$(date '+%d %b %H:%M') end. Every printed table: DR/RESULTS.txt" ;;
   status)
     a=$(alive); from=${2:-1}
     for s in $STEPS; do
@@ -87,5 +109,7 @@ case ${1:-} in
       elif [ -e "$S/$s.failed" ]; then printf '\n######## %s FAILED, end of %s:\n' "$s" "$S/$s.log"; tail -n 15 "$S/$s.log"
       elif [ -e "$S/$s.started" ]; then printf '\n######## %s so far\n' "$s"; tail -n 4 "$S/$s.log"; fi
     done ;;
-  *) sed -n '2,9s/^# \{0,1\}//p' DR/run_trees.sh ;;
+  figures)
+    for s in DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR47_time_network; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
+  *) sed -n '2,10s/^# \{0,1\}//p' DR/run_trees.sh ;;
 esac

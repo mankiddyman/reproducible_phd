@@ -50,8 +50,8 @@ draw_tree <- function(which, file, w, h, title, sub, right) {
   i <- which(D$name == "" & !is.na(D$q1)); rim(D$x[i] - .006*XM, D$y[i] - .13, sprintf("%.2f", D$q1[i]), adj=c(1,0), cex=.78, font=2)
   text(-.02*XM, -1.55, title, adj=c(0,.5), font=2, cex=1.2, col=INK); for (r in seq_along(sub)) text(-.02*XM, -1.05 + .42*(r-1), sub[r], adj=c(0,.5), cex=.68, col=SUB)
   if (real) { segments(0, nt + 1.1, .05, nt + 1.1, lwd=2, col=INK); text(.06, nt + 1.1, "0.05 substitutions per site", cex=.7, col=SUB, adj=c(0,.5)) }; have <- intersect(c("A","Ap","B"), D$k); legend(XM*(right - .16), .2, c(A="A", Ap="A\u2032", B="B")[have], lwd=4, col=CL[have], bty="n", cex=.9); stamp(); invisible(dev.off()); cat("  wrote DR/fig/trees/", file, "\n", sep="") }
-draw_tree("species", "1_species_tree.png", 8.4, 6, "Species tree with the new labels, A and B as units", c("ASTRAL-Pro on gene trees with every copy. Number: share of quartets that agree with the branch (0.33 = no signal).", "Branch lengths mean nothing here. regia's B has two origins (figure 8), a tree can show only one."), 1.36)
-draw_tree("super", "2_super_tree.png", 10, 7.8, "Every subgenome as a tip of its own", c("ASTRAL-Pro on gene trees with every copy. Number: share of quartets that agree with the branch (0.33 = no signal).", "Branch lengths: all loci joined end to end. regia's B has two origins (figure 8), a tree can show only one."), 1.36)
+draw_tree("species", "1_species_tree.png", 8.4, 6, "Species tree with the new labels, A and B as units", c("ASTRAL-Pro on gene trees with every copy. Number: share of quartets that agree with the branch (0.33 = no signal).", "Branch lengths mean nothing here. regia's B has two origins (Fig. 4), a tree can show only one."), 1.36)
+draw_tree("super", "2_super_tree.png", 10, 7.8, "Every subgenome as a tip of its own", c("ASTRAL-Pro on gene trees with every copy. Number: share of quartets that agree with the branch (0.33 = no signal).", "Branch lengths: all loci joined end to end. regia's B has two origins (Fig. 4), a tree can show only one."), 1.36)
 
 # ---- figure 3: A, A' and B along the chromosomes of all five species
 PC <- read_csv("DR/out/DR35_pieces.csv", show_col_types=FALSE) %>% select(genome, chr, from, to, lineage); BLK <- read_csv("DR/out/DR02_blocks.csv", show_col_types=FALSE); CP <- read_csv("DR/out/DR35_copies.csv", show_col_types=FALSE)
@@ -93,7 +93,7 @@ if ("each" %in% names(R)) { s <- sm("each"); EA <- IN %>% select(node, event, ki
   X <- do.call(rbind, R[["each"]]); a <- EA$col[match(paste(EA$event, "A"), paste(EA$event, EA$l))]; EA$over <- mapply(function(k, a) if (is.na(a) || k == a) "" else { v <- X[, k]/X[, a]; q <- hpd(v); sprintf("%.2f (%.2f-%.2f)", mean(v), q[1], q[2]) }, EA$col, a)
   pr(EA %>% transmute(split=event, copy=l, age=say(EA), `over A's age`=over) %>% mutate(split=factor(split, unique(EV$event))) %>% arrange(split, copy)) }
 
-# ---- figure 4: when did every subgenome go its own way? 4: the four core species as one. 4b: every species
+# ---- figure 4b: when did every subgenome go its own way, species by species? Figure 4, the one for the text, is drawn by DR47 from DR38_ages.csv
 time_tree <- function(file, short, h, title, sub) {
   D <- upright(N); D$age <- ifelse(D$kind == "tip", 0, IN$m[match(D$node, IN$node)]); TB <- below(D); D$k <- vapply(TB[as.character(D$node)], kind, ""); CR <- IN$node[which(IN$calibrated == "crown")[1]]; age <- function(e) IN$m[match(e, IN$event)]
   D$wedge <- short & D$kind != "tip" & D$k != "mix" & vapply(TB[as.character(D$node)], function(v) all(sub("_.*", "", v) %in% c("binata","capensis","paradoxa","scorpioides")), NA); up <- function(k) D$parent[match(k, D$node)]
@@ -104,8 +104,8 @@ time_tree <- function(file, short, h, title, sub) {
   XL <- max(IN$hi)*1.03; canvas(file, 12, h); plot(NA, xlim=c(-1.02*XL, .62*XL), ylim=c(nt + 1.75, -1.5 - .05*nt), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); g <- pretty(c(0, XL), 6); g <- g[g < XL]; segments(-g, .3, -g, nt + .6, col="#EAE8E2"); text(-g, nt + .95, g, cex=.8, col=SUB); text(-XL/2, nt + 1.4, "million years ago", cex=.85, col=SUB)
   n <- D[D$kind != "tip", ]; m <- match(n$node, IN$node); rect(-IN$hi[m], n$y - .13, -IN$lo[m], n$y + .13, col="#26262422", border=NA); z <- D[D$parent > 0, ]; segments(-D$age[at(z$parent)], z$y, -z$age, z$y, col=CL[z$k], lwd=3.4, lend=1)
   for (k in D$node[!leaf]) { y <- D$y[D$parent == k]; segments(-D$age[at(k)], min(y), -D$age[at(k)], max(y), col=CL[D$k[at(k)]], lwd=3.4, lend=2) }; w <- D[D$wedge, ]; for (i in seq_len(nrow(w))) polygon(-c(w$age[i], 0, 0), w$y[i] + c(0, -.3, .3), col=CL[w$k[i]], border=CL[w$k[i]])
-  # the two origins of regia's B leave together with its A (from Dionaea's line) and with its A' (from the core species' line)
-  a <- pmin(c(age(FA), age(MO)), .98*IN$m[match(CR, IN$node)]); a[is.na(a)] <- .8*IN$m[match(CR, IN$node)]; q <- D[D$parent == CR, ]; x <- -.84*min(a); segments(-a, c(q$y[q$name == "Dionaea_B"], q$y[q$name != "Dionaea_B"]), x, row, col=CL[["B"]], lwd=2.8, lty="11"); segments(x, row, 0, row, col=CL[["B"]], lwd=3.4, lend=1); points(x, row, pch=19, col=CL[["B"]], cex=.9)
+  # the two origins of regia's B leave together with its A (from Dionaea's line) and with its A' (from the core species' line). When they met is not dated, so they meet at the tip
+  a <- pmin(c(age(FA), age(MO)), .98*IN$m[match(CR, IN$node)]); a[is.na(a)] <- .8*IN$m[match(CR, IN$node)]; q <- D[D$parent == CR, ]; b <- c(q$y[q$name == "Dionaea_B"], q$y[q$name != "Dionaea_B"]); u <- seq(0, 1, .02); for (j in 1:2) lines(-a[j]*(1 - u), b[j] + (row - b[j])*(3*u^2 - 2*u^3), col=CL[["B"]], lwd=2.8, lty="11")
   s <- D[D$kind == "species", ]; points(-s$age, s$y, pch=21, bg="white", col=INK, cex=.95, lwd=1.3); if (short) rim(-s$age - .010*XL, s$y - .13, sprintf("%.0f", s$age), adj=c(1,0), cex=.85, font=2)
   s <- D[D$kind == "subgenomes", ]; points(-s$age, s$y, pch=23, bg=INK, col="white", cex=1.7); rim(-s$age + .010*XL, s$y + .17*(1.05*nt + 3.25)/h, sprintf("%s  %.0f", gsub("'", "\u2032", sub(" from ", " | ", IN$event[match(s$node, IN$node)])), s$age), adj=c(0,.5), cex=.85, font=2)
   # right: the plants, and the subgenomes that each of them has
@@ -114,8 +114,8 @@ time_tree <- function(file, short, h, title, sub) {
   for (r in seq_len(nrow(tp))) { if (q$sp[r] == "Nepenthes") { text(.008*XL, tp$y[r], "Nepenthes", adj=c(0,.5), cex=.95, font=3, col=INK); next }; text(.008*XL, tp$y[r], q$sub[r], adj=c(0,.5), cex=.88, font=2, col=INK); lines(xa + (xb - xa)*u, tp$y[r] + (ys[[q$sp[r]]] - tp$y[r])*(3*u^2 - 2*u^3), col=CL[sub(".*_", "", tp$name[r])], lwd=if (short) 3.2 else 2.4) }
   text(xb + .012*XL, ys, names(ys), adj=c(0,.5), font=ifelse(names(ys) == "core species", 1, 3), cex=1.1, col=INK); if (short) text(xb + .012*XL, ys + .42, c("A, B", "A, A\u2032, B: the cross", "A, A\u2032, B"), adj=c(0,.5), cex=.78, col=SUB)
   text(-XL, -.95 - .05*nt, title, adj=c(0,.5), font=2, cex=1.25, col=INK); text(-XL, -.42 - .05*nt, sub, adj=c(0,.5), cex=.74, col=SUB); stamp("shared"); invisible(dev.off()); cat("  wrote DR/fig/trees/", file, "\n", sep="") }
-cat("\n"); time_tree("4_time_tree.png", TRUE, 6.4, "When every subgenome went its own way", "Dots: two lines of plants part. Diamonds: two subgenomes part. Numbers: million years. Grey bars: 95%. Triangles: the four core species. Dotted: regia's B, from both sides, not dated")
-time_tree("4b_time_tree_all_species.png", FALSE, 8, "The same tree with every species", "Dots: species part, one age for all copies. Diamonds: subgenomes part. Grey bars: 95%. Dotted: regia's B, from both sides, not dated")
+cat("\n")
+time_tree("4b_time_tree_all_species.png", FALSE, 8, "The time tree with every species", "Dots: species part, one age for all copies. Diamonds: subgenomes part. Grey bars: 95%. Dotted: regia's B, from both sides, not dated")
 
 # ---- figure 5: do A, A' and B tell the same time?
 if ("each" %in% names(R)) { e <- EV %>% filter(event %in% EA$event); canvas("5_three_clocks.png", 9, 1.6 + .75*nrow(e)); old <- max(EA$hi)*1.04; plot(NA, xlim=c(-1.72, .10)*old, ylim=c(nrow(e) + 1.25, -.8), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i"); g <- pretty(c(0, old), 6); g <- g[g <= old]; segments(-g, .4, -g, nrow(e) + .55, col="#EAE8E2"); text(-g, nrow(e) + .78, g, cex=.75, col=SUB); text(-old/2, nrow(e) + 1.08, "million years ago", cex=.8, col=SUB)
