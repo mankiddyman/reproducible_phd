@@ -36,7 +36,7 @@ options(width=170, dplyr.summarise.inform=FALSE); setwd(Sys.getenv("SUBG_BASE", 
 arg <- commandArgs(TRUE); NOTE <- Sys.getenv("FIG_NOTE")  # FIG_NOTE: printed on the figures when they are not real data
 CA <- "#1D9E75"; CB <- "#D85A30"; GR <- "#A9A7A0"; INK <- "#262624"; SUB <- "#66645F"; GRID <- "#E9E8E4"; VIO <- "#5B4DB2"
 CL <- c(A=CA, B=CB, ambiguous=GR, unresolved=GR)
-UNIT <- setNames(c("#C9665E","#F79A5B","#FFD27F","#A9DDA9","#86CFF2","#6C8EF5","#9466E0","#F2A7E8"), paste0("chr", c(2,3,4,5,6,7,9,10), "_dom"))
+UNIT <- setNames(colorRampPalette(c("#C4645C","#F5915C","#FFC765","#FCF8D5","#BEF3F9","#66B8FF","#6666FF","#9C63E1","#F4BDFF"))(8), paste0("chr", c(2:7, 9, 10), "_dom"))    # GENESPACE's own colours of the ancestral chromosomes (its function gs_colors)
 rd <- function(f) read_csv(file.path("DR/out", f), show_col_types=FALSE)
 G <- rd("DR02_gene_delta.csv") %>% rename(segment=in_segment) %>% mutate(mb=mid/1e6); SS <- rd("DR02_segments.csv"); BLK <- rd("DR02_blocks.csv"); NOL <- rd("DR02_blocks_without_label.csv"); PB <- rd("DR02_propagated_blocks.csv")
 G$label <- SS$label[match(G$segment, SS$segment)]; ALL <- read_genes() %>% filter(rep) %>% select(-rep)
@@ -75,8 +75,8 @@ ft <- c("\u0394 of a gene: in a small tree of the gene and Dionaea's two copies,
         paste0("Stretch: neighbouring measured genes of one ancestral chromosome.  Cut: where the share of genes above zero changes most, if it beats the best points of 95% of 999 shuffled orders (", MINSEG, " genes or more per side); each piece is searched again", if (again) " (thin curves)" else "", "."),
         sprintf("Label: median of the piece's own genes below -0.05 = A, above +0.05 = B; in between, or with fewer than %d genes, no label.  Block: pieces side by side with the same ancestral chromosome and label.", MINSEG))
 for (i in 1:3) text(.008, yy(BOT + .52 + (i-1)*.165), ft[i], adj=c(0,1), cex=.74, col=SUB)
-strip <- function(fill, lab, col) if (nrow(b)) { rect(b$lo, 0, b$hi, 1, col=fill, border="white", lwd=1.2); k <- b$hi-b$lo > END*.014; text(((b$lo+b$hi)/2)[k], .5, lab[k], col=rep_len(col, length(k))[k], font=2, cex=.92) }
-panel(L0, L1, yy(T1 + .40), yy(T1), c(0, END), 0:1); head_("1  Ancestral chromosomes along this one", "from synteny; the number is the Nepenthes chromosome. Colours as in the GENESPACE plot"); strip(UNIT[b$region], anc(b$region), on_(UNIT[b$region]))
+strip <- function(fill, lab, col, b=get("b", globalenv())) if (nrow(b)) { rect(b$lo, 0, b$hi, 1, col=fill, border="white", lwd=1.2); k <- b$hi-b$lo > END*.014; text(((b$lo+b$hi)/2)[k], .5, lab[k], col=rep_len(col, length(k))[k], font=2, cex=.92) }
+panel(L0, L1, yy(T1 + .40), yy(T1), c(0, END), 0:1); head_("1  Ancestral chromosomes along this one", "from synteny; the number is the Nepenthes chromosome. Colours as in the GENESPACE plot"); ba <- b %>% mutate(run=cumsum(region != lag(region, default=""))) %>% group_by(run) %>% summarise(region=region[1], lo=min(lo), hi=max(hi)); strip(UNIT[ba$region], anc(ba$region), on_(UNIT[ba$region]), ba)
 for (i in seq_along(rows)) { r <- rows[i]; y1 <- T2 + (i-1)*rh; z <- g %>% filter(region==r); q <- s %>% filter(region==r) %>% arrange(mb_lo); k <- b %>% filter(region==r); mid_ <- (head(z$mb, -1) + tail(z$mb, -1))/2; nst <- n_distinct(z$st)
   tr <- TR[[i]]; hit <- Filter(function(p) p$hit, tr); if (length(hit) != nrow(q) - nst) cat(sprintf("  note: %s: %d cuts found again, %d in the labels\n", r, length(hit), nrow(q) - nst))
   panel(L0, L1, yy(y1 + .60*rh), yy(y1), c(0, END), c(-1.42, 1.08))  # the genes

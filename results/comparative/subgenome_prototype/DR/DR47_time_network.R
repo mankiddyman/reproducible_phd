@@ -12,6 +12,10 @@
 #               parted. For regia there is no such split (one plant)
 # The figure draws these limits as grey funnels, not as points.
 #
+# Two core species doubled their whole genome once more on their own: D. capensis
+# (each of A, A' and B is there twice) and D. scorpioides (tetraploid, 2n = 16,
+# config/species.csv). That is only written beside their names. It is not dated here
+#
 # IN   DR/out/DR38_ages.csv (DR38: mean and 95% of every split)
 # OUT  DR/fig/trees/4_time_tree.png
 # RUN  Rscript DR/DR47_time_network.R        a second
@@ -23,7 +27,7 @@ age <- function(e) { s <- T_[["age (95%)"]][match(e, T_$split)]; if (is.na(s)) s
 S <- list(root=age("Nepenthes from Droseraceae"), AB=age("A from B"), AA=age("A from A'"), B=age("Dionaea from the core species, B"), Ap=age("regia from the core species, A'"),
           Ac=age("Dionaea and regia from the core species, A"), Ar=age("Dionaea from regia, A"), c1=age("capensis from binata and paradoxa and scorpioides"), c2=age("binata from paradoxa and scorpioides"), c3=age("paradoxa from scorpioides"))
 m <- vapply(S, `[`, 0, 1); INK <- "#262624"; SUB <- "#66645F"; FUN <- "#EFEDE7"; CL <- c(A="#1D9E75", Ap="#86CDB2", B="#D85A30"); OLD <- "#8A8880"
-core_old <- min(m[["Ac"]], m[["Ap"]]); regia_old <- min(m[["Ar"]], m[["Ap"]]); core_young <- m[["c1"]]                                              # the limits
+LATER <- c("capensis","scorpioides"); core_old <- min(m[["Ac"]], m[["Ap"]]); regia_old <- min(m[["Ar"]], m[["Ap"]]); core_young <- m[["c1"]]    # the limits
 
 # rows, from top to bottom
 y <- c(nep=1, A=2.15, Bf=2.85, rB1=4.05, rA=4.42, r=5.0, rAp=5.58, rB2=5.95, Ac=7.15, Ap=7.85, Bs=8.55); sp <- c(capensis=7.2, binata=7.95, paradoxa=8.7, scorpioides=9.45); yc3 <- mean(sp[3:4]); yc2 <- mean(c(sp[[2]], yc3)); yc <- mean(c(sp[[1]], yc2)); ySA <- mean(y[c("A","Ap")]); ySB <- mean(y[c("Bf","Bs")])
@@ -63,7 +67,7 @@ tx(-(m[["Ar"]] - 2.2*nx), mean(y[c("Bf","rB1")]), "from the flytrap side", SUB, 
 
 # right: the plants of today, and what they carry
 box <- function(x, yy, k) rect(x, yy - .15, x + .017*XL, yy + .15, col=CL[[k]], border=NA); who <- function(yy, name, sets, small="", font=3) { for (j in seq_along(sets)) box(.012*XL + (j - 1)*.020*XL, yy, sets[j]); tx(.085*XL, yy, name, cex=1.05, adj=0, font=font); if (nzchar(small)) tx(.085*XL, yy + .36, small, SUB, .74, 0) }
-tx(.012*XL, 1, "Nepenthes", cex=1.05, adj=0, font=3); who(mean(y[c("A","Bf")]), "Dionaea", c("A","B")); who(y[["r"]], "D. regia", c("A","Ap","B"), "B from both sides"); for (k in names(sp)) who(sp[[k]], paste("D.", k), c("A","Ap","B"), if (k == "capensis") "each of them twice" else "")
+tx(.012*XL, 1, "Nepenthes", cex=1.05, adj=0, font=3); who(mean(y[c("A","Bf")]), "Dionaea", c("A","B")); who(y[["r"]], "D. regia", c("A","Ap","B"), "B from both sides"); for (k in names(sp)) who(sp[[k]], paste("D.", k), c("A","Ap","B"), if (k %in% LATER) "doubled again later, not dated" else "")
 segments(.318*XL, sp[[1]] - .2, .318*XL, sp[[4]] + .2, col=SUB); tx(.332*XL, mean(sp[c(1,4)]), "core species", SUB, .8, .5, srt=90)
 text(-g, 10.35, g, cex=.85, col=SUB); tx(-XL/2, 10.80, "million years ago", SUB, .88)
 key <- c("A","A\u2032","B"); for (j in 1:3) { x <- (.012 + .055*(j - 1))*XL; rect(x, -.62, x + .017*XL, -.32, col=CL[[j]], border=NA); tx(x + .022*XL, -.47, key[j], cex=.95, adj=0, font=2) }
