@@ -26,7 +26,7 @@ do_4_super_tree() { python3 DR/DR36_super_tree.py "$J"; }
 do_5_made_up_plants() { python3 DR/DR45_made_up_plants.py "$J"; }
 do_6_regia() { Rscript DR/DR44_regia_figures.R && Rscript DR/DR48_regia_relatives.R; }
 do_7_phasing_figures() {
-  local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures DR50_dionaea DR51_what_delta_measures; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
+  local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures DR50_dionaea DR51_what_delta_measures DR52_genes_scored; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
   cp DR/fig/DR21h_no_C.png DR/fig/paper/6_no_third_subgenome.png
 }
 do_8_dating() { python3 DR/DR37_dating.py "$J"; }
@@ -36,6 +36,7 @@ final() {                                                                    # t
   while read -r b a; do if [ -s "DR/fig/$a" ]; then cp "DR/fig/$a" "$to.new/$b.png"; n=$((n + 1)); else echo "  *** missing: DR/fig/$a ($b) ***"; fi; done <<'LIST'
 Fig0a_dionaea_A_and_B paper/0a_dionaea_A_and_B.png
 Fig0b_what_delta_measures paper/0b_what_delta_measures.png
+Fig0c_genes_scored paper/0c_genes_scored.png
 Fig1_how_a_gene_gets_its_label paper/1_how_a_gene_gets_its_label.png
 Fig2_two_parts_A_one_part_B paper/4_all_copies_kept.png
 Fig3a_A_A2_B_on_the_chromosomes trees/3_A_and_A2_on_the_chromosomes.png
@@ -56,7 +57,7 @@ S8_regia_gene_by_gene trees/7_regia_along_the_chromosomes.png
 S9_three_clocks trees/5_three_clocks.png
 LIST
   cp DR/tables/T*.csv "$to.new/" || echo "  *** missing: DR/tables ***"    # LaTeX reads the tables from there
-  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 20 pictures and $(ls "$to"/T*.csv 2> /dev/null | wc -l) table in $to"
+  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 21 pictures and $(ls "$to"/T*.csv 2> /dev/null | wc -l) tables in $to"
   echo "  on the laptop:  scp 'abhatia@hpc09-node:$PWD/$to/*' ~/TAC/papers/phasing/figures/"
 }
 needs() { case $1 in 1* | 5*) ;; 2* | 7*) echo 1_labels ;; 3*) echo 2_gene_trees ;; 4* | 6*) echo 3_two_A ;; *) echo 4_super_tree ;; esac; }
@@ -118,7 +119,7 @@ case ${1:-} in
       elif [ -e "$S/$s.started" ]; then printf '\n######## %s so far\n' "$s"; tail -n 4 "$S/$s.log"; fi
     done ;;
   figures)
-    for s in DR50_dionaea DR51_what_delta_measures DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR47_time_network DR49_riparian; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
+    for s in DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR47_time_network DR49_riparian; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
   collect) final ;;
   *) sed -n '2,11s/^# \{0,1\}//p' DR/run_trees.sh ;;
 esac
