@@ -26,7 +26,7 @@ do_4_super_tree() { python3 DR/DR36_super_tree.py "$J"; }
 do_5_made_up_plants() { python3 DR/DR45_made_up_plants.py "$J"; }
 do_6_regia() { Rscript DR/DR44_regia_figures.R && Rscript DR/DR48_regia_relatives.R; }
 do_7_phasing_figures() {
-  local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures DR50_dionaea DR51_what_delta_measures DR52_genes_scored; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
+  local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR53_without_the_stretches; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
   cp DR/fig/DR21h_no_C.png DR/fig/paper/6_no_third_subgenome.png
 }
 do_8_dating() { python3 DR/DR37_dating.py "$J"; }
