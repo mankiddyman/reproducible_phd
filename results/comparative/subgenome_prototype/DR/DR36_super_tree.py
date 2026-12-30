@@ -11,7 +11,9 @@ DR36 -- the species tree, and the super tree with every subgenome as a tip of it
                  share no gene, so what all eight say does not hang on the choice
                  of names (which copy is called A' is free on each of them)
 4 ONE MATRIX     one copy per unit and locus, joined end to end, for the branch
-                 lengths and the dating (DR37). ML tree of it, to compare
+                 lengths and the dating (DR37). ML tree of it, to compare. Loci
+                 with an older duplicate (DR56) are left out: there two copies
+                 parted long before A and B did, and that stretches the branches
 
 q1  = share of the gene trees' quartets that agree with a branch. 1/3 = no
       signal. q2, q3 = the two other ways to join the four sides
@@ -23,7 +25,8 @@ and regia's A': the name A follows regia and Dionaea. That they pair up at all
 is tested in DR35 (half of the loci decide, the other half votes) and DR39. New
 is where the groups attach, and the order of the species in them.
 
-IN   DR/tree/all_copies.tsv, DR/out/DR35_copies.csv, DR/codon/*.fna
+IN   DR/tree/all_copies.tsv, DR/out/DR35_copies.csv, DR/codon/*.fna,
+     DR/out/DR56_older_duplicates.csv
 OUT  DR/tree/species.nwk, DR/tree/super.nwk, DR/tree/super_<chromosome>.nwk
      DR/out/DR36_support.csv, DR36_draw.csv
      DR/tree/super_12.phy, super_3.phy    codon positions 1+2 and 3
@@ -131,8 +134,9 @@ def main():
     by = defaultdict(list)
     for r in C:
         if r["sub"] not in ("", "NA"): by[r["locus"]].append((r["tip"], r["sub"]))
-    U = tips(S); L = []
+    U = tips(S); L = []; F = "DR/out/DR56_older_duplicates.csv"; old = {r["locus"] for r in csv.DictReader(open(F)) if r["older"] == "TRUE"} if os.path.exists(F) else set(); gone = 0
     for l, q in by.items():
+        if l in old: gone += len({s for _, s in q}) >= LEAST and "Nepenthes" in {s for _, s in q}; continue
         if len({s for _, s in q}) < LEAST or "Nepenthes" not in {s for _, s in q} or not os.path.exists(f"DR/codon/{l}.fna"): continue
         A = usable(read_fa(f"DR/codon/{l}.fna")); best = {}
         for tip, s in q:                                                       # the fullest copy of a unit (capensis has twins)
@@ -150,6 +154,7 @@ def main():
     P12, P3 = {s: "".join(v) for s, v in P12.items()}, {s: "".join(v) for s, v in P3.items()}
     for n, P in (("super_12", P12), ("super_3", P3)):
         with open(f"{T}/{n}.phy", "w") as fh: fh.write(f" {len(U)} {len(P[U[0]])}\n" + "".join(f"{s}  {P[s]}\n" for s in U))
+    print(f"  left out: {gone} loci with an older duplicate (DR56)")
     print(f"  {len(use)} loci with at least {-use[-1][0]} of the {len(U)} units, {bp:,} bp. Filled: " + ", ".join(f"{s} {100*(1 - P3[s].count('-')/len(P3[s])):.0f}%" for s in U))
     with open(f"{T}/super.part", "w") as fh: fh.write(f"#nexus\nbegin sets;\n charset p12 = {T}/super_12.phy: *;\n charset p3 = {T}/super_3.phy: *;\n charpartition m = GTR+F+G: p12, GTR+F+G: p3;\nend;\n")
     top = newick(S, length=False) + ";"
