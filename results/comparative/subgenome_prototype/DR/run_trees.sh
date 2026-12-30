@@ -21,7 +21,7 @@ alive() { queued || by_hand; }
 
 do_1_labels() { Rscript DR/DR02_label.R; }
 do_2_gene_trees() { python3 DR/DR34_gene_trees.py "$J"; }
-do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins DR46_names_control DR49_riparian; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
+do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins DR46_names_control DR49_riparian DR55_two_kinds_of_A; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
 do_4_super_tree() { python3 DR/DR36_super_tree.py "$J"; }
 do_5_made_up_plants() { python3 DR/DR45_made_up_plants.py "$J"; }
 do_6_regia() { Rscript DR/DR44_regia_figures.R && Rscript DR/DR48_regia_relatives.R; }
@@ -56,9 +56,11 @@ S6_do_the_names_make_the_match trees/9_names_from_other_genes.png
 S7_which_history_gives_regias_B trees/11_which_history.png
 S8_regia_gene_by_gene trees/7_regia_along_the_chromosomes.png
 S9_three_clocks trees/5_three_clocks.png
+S10_two_kinds_of_A paper/S10_two_kinds_of_A.png
+S11_near_or_far paper/S11_near_or_far.png
 LIST
   cp DR/tables/T*.csv "$to.new/" || echo "  *** missing: DR/tables ***"    # LaTeX reads the tables from there
-  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 22 pictures and $(ls "$to"/T*.csv 2> /dev/null | wc -l) tables in $to"
+  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 24 pictures and $(ls "$to"/T*.csv 2> /dev/null | wc -l) tables in $to"
   echo "  on the laptop:  scp 'abhatia@hpc09-node:$PWD/$to/*' ~/TAC/papers/phasing/figures/"
 }
 needs() { case $1 in 1* | 5*) ;; 2* | 7*) echo 1_labels ;; 3*) echo 2_gene_trees ;; 4* | 6*) echo 3_two_A ;; *) echo 4_super_tree ;; esac; }
@@ -120,7 +122,7 @@ case ${1:-} in
       elif [ -e "$S/$s.started" ]; then printf '\n######## %s so far\n' "$s"; tail -n 4 "$S/$s.log"; fi
     done ;;
   figures)
-    for s in DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR54_count_the_copies DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR47_time_network DR49_riparian; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
+    for s in DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR54_count_the_copies DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR47_time_network DR49_riparian DR55_two_kinds_of_A; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
   collect) final ;;
   *) sed -n '2,11s/^# \{0,1\}//p' DR/run_trees.sh ;;
 esac
