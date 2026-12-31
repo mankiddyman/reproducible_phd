@@ -26,6 +26,7 @@ RUN  python3 DR/DR59_three_histories.py [cores] [loci per history]     a minute 
 import csv, itertools, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter
 from multiprocessing import Pool
+for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"): os.environ[v] = "1"      # or numpy asks for the memory of a thread per core, once in every process
 import numpy as np
 sys.path.insert(0, "DR")
 import DR45_made_up_plants as M
