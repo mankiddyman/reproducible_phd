@@ -7,9 +7,9 @@
 #   one AAB for all sundews   regia sits with the core species in A, A' and B
 #   an AAB of its own         with Dionaea in all three
 #   a hybrid                  A with Dionaea, A' with the core species, B with both
-# Below, the real genes: all of them, and three selections that leave out what could mislead
+# Below, the real genes: all of them, and selections that leave out what could mislead
 #   without the fastest third       long branches attract each other
-#   without older duplicates        loci where one copy is far too different (DR56)
+#   without older duplicates        loci where one copy is far too different (DR56). Printed, not drawn
 #   only trees with A and B apart   no wrong label, no copy overwritten by the other half
 #
 # Printed as well: has regia's A overwritten its A' in some genes? Then its own two copies
@@ -49,13 +49,14 @@ a <- apart("Dionaea_A", "_Ap"); b <- apart("Dionaea_B", "_B"); set.seed(60); rat
 cat("\n  how different were the partners? A against A', over B against B:\n\n  all genes                 ", ratio(rep(TRUE, length(L))), "\n  without older duplicates  ", ratio(O$older[match(L, O$locus)] %in% FALSE), "\n", sep="")
 
 # ---- the figure
-INK <- "#262624"; SUB <- "#66645F"; WHO <- c("#6A4C93","#2E6FB0","#B9B6AD"); CL <- c("#1D9E75","#86CDB2","#D85A30"); W_ <- 9.4; HT <- 4.95; PR <- "\u2032"
+ROWS <- ROWS[vapply(ROWS, function(r) r[[1]] != "Without older duplicates", NA)]
+INK <- "#262624"; SUB <- "#66645F"; WHO <- c("#6A4C93","#2E6FB0","#B9B6AD"); CL <- c("#1D9E75","#86CDB2","#D85A30"); W_ <- 9.4; HT <- 4.62; PR <- "\u2032"
 png("DR/fig/paper/is_regia_a_hybrid.png", width=W_*220, height=HT*220, res=220, type="cairo"); par(mar=c(0,0,0,0), xpd=NA, family="sans", fg=INK, lend=1); plot(NA, xlim=c(0, W_), ylim=c(HT, 0), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i")
 tx <- function(x, y, s, col=INK, cex=.85, adj=0, ...) text(x, y, s, col=col, cex=cex, adj=c(adj, .5), ...); mix <- function(x, y, s, font, col=INK, cex=.85) { w <- mapply(function(s, f) strwidth(s, cex=cex, font=f), s, font); for (i in seq_along(s)) tx(x + c(0, cumsum(w))[i], y, s[i], col, cex, font=font[i]) }
 mix(.25, .32, c("Is ", "D. regia", " a hybrid?"), c(2, 4, 2), cex=1.35); tx(.25, .62, "Who is next to its genes in the gene tree? Share of genes, one vote per gene", SUB, .88); if (nzchar(NOTE)) tx(W_ - .2, .32, NOTE, "#B3261E", .9, 1, font=2)
-x0 <- c(2.95, 5.12, 7.29); wd <- 1.52; y <- c(1.72, 2.05, 2.38, 3.09, 3.42, 3.75, 4.08); tx(.25, 1.42, "Three histories, simulated genomes", cex=.92, font=2); mix(.25, 2.79, c("The real ", "D. regia"), c(2, 4), cex=.92)
+x0 <- c(2.95, 5.12, 7.29); wd <- 1.52; y <- c(1.72, 2.05, 2.38, 3.09, 3.42, 3.75); tx(.25, 1.42, "Three histories, simulated genomes", cex=.92, font=2); mix(.25, 2.79, c("The real ", "D. regia"), c(2, 4), cex=.92)
 for (j in 1:3) { rect(x0[j], 1.00, x0[j] + .16, 1.16, col=CL[j], border=NA); tx(x0[j] + .24, 1.08, paste("its", c("A", paste0("A", PR), "B")[j]), cex=1.0, font=2) }
 for (i in seq_along(ROWS)) { tx(.25, y[i], ROWS[[i]][[1]], cex=.88); for (j in 1:3) { k <- ROWS[[i]][[2]][j, ]; s <- c(0, cumsum(k/sum(k))); for (w in 1:3) { rect(x0[j] + wd*s[w], y[i] - .13, x0[j] + wd*s[w+1], y[i] + .13, col=WHO[w], border="white", lwd=1.2); if (k[w] > .07*sum(k)) tx(x0[j] + wd*(s[w] + s[w+1])/2, y[i], sprintf("%.0f", 100*k[w]/sum(k)), if (w == 3) INK else "white", .84, .5, font=if (k[w] == max(k)) 2 else 1) }
   if (i > 3) tx(x0[j] + wd + .06, y[i], fmt(sum(k)), SUB, .72) } }
-tx(x0 + wd + .06, 2.79, "genes", SUB, .72); lx <- c(.25, 1.95, 4.10); rect(lx, 4.56, lx + .15, 4.71, col=WHO, border=NA); mix(lx[1] + .22, 4.635, c("next to ", "Dionaea"), c(1, 3), cex=.86); mix(lx[2] + .22, 4.635, c("next to core ", "Drosera"), c(1, 3), cex=.86); tx(lx[3] + .22, 4.635, "next to neither", cex=.86)
+tx(x0 + wd + .06, 2.79, "genes", SUB, .72); lx <- c(.25, 1.95, 4.10); rect(lx, 4.23, lx + .15, 4.38, col=WHO, border=NA); mix(lx[1] + .22, 4.305, c("next to ", "Dionaea"), c(1, 3), cex=.86); mix(lx[2] + .22, 4.305, c("next to core ", "Drosera"), c(1, 3), cex=.86); tx(lx[3] + .22, 4.305, "next to neither", cex=.86)
 invisible(dev.off()); cat("\n  wrote DR/fig/paper/is_regia_a_hybrid.png\n")

@@ -21,10 +21,10 @@ alive() { queued || by_hand; }
 
 do_1_labels() { Rscript DR/DR02_label.R; }
 do_2_gene_trees() { python3 DR/DR34_gene_trees.py "$J"; }
-do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins DR64_same_chromosomes_meet DR46_names_control DR49_riparian DR56_older_duplicates DR55_two_kinds_of_A DR57_blocks_against_blocks DR58_two_As_told_apart; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
+do_3_two_A() { local s; Rscript DR/DR35_two_A.R && for s in DR39_is_it_real DR40_shared_joins DR46_names_control DR49_riparian DR56_older_duplicates DR55_two_kinds_of_A DR57_blocks_against_blocks DR58_two_As_told_apart; do Rscript "DR/$s.R" || echo "  *** $s failed ***"; done; }
 do_4_super_tree() { python3 DR/DR36_super_tree.py "$J" && { python3 DR/DR61_joined_genes.py "$J" || echo "  *** DR61 failed ***"; Rscript DR/DR62_tree_with_pies.R || echo "  *** DR62 failed ***"; }; }
 do_5_made_up_plants() { python3 DR/DR45_made_up_plants.py "$J" && python3 DR/DR59_three_histories.py "$J"; }
-do_6_regia() { Rscript DR/DR44_regia_figures.R && Rscript DR/DR48_regia_relatives.R && { Rscript DR/DR60_is_regia_a_hybrid.R || echo "  *** DR60 failed ***"; }; }
+do_6_regia() { Rscript DR/DR44_regia_figures.R && Rscript DR/DR48_regia_relatives.R && { Rscript DR/DR60_is_regia_a_hybrid.R || echo "  *** DR60 failed ***"; Rscript DR/DR65_rearrangements.R || echo "  *** DR65 failed ***"; }; }
 do_7_phasing_figures() {
   local s; for s in DRtest_phasing DR33_each_stretch_decides DR21_copynumber DR21c_three_copy DR21f_abc_capensis DR21h_no_C_figure DR28_figures DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR53_without_the_stretches DR54_count_the_copies DR56_older_duplicates; do echo "== $s"; Rscript "DR/$s.R" || return 1; done
   cp DR/fig/DR21h_no_C.png DR/fig/paper/6_no_third_subgenome.png
@@ -42,6 +42,8 @@ Fig2_two_parts_A_one_part_B paper/4_all_copies_kept.png
 Fig3_how_A_and_A2_are_told_apart paper/how_A_and_A2_are_told_apart.png
 Fig3b_tree_of_all_subgenomes trees/13_tree_with_pies.png
 Fig3c_riparian trees/12_riparian.png
+R1_same_subgenomes_meet trees/15_same_subgenomes_meet.png
+R2_other_subgenomes_meet trees/16_other_subgenomes_meet.png
 Fig4_closest_relatives_of_regia trees/10_regia_closest_relatives.png
 Fig5_time_tree trees/4_time_tree.png
 Fig5b_full_time_tree trees/14_full_time_tree.png
@@ -58,7 +60,7 @@ S8_regia_gene_by_gene trees/7_regia_along_the_chromosomes.png
 S9_three_clocks trees/5_three_clocks.png
 LIST
   cp DR/tables/T*.csv "$to.new/" || echo "  *** missing: DR/tables ***"    # LaTeX reads the tables from there
-  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 22 pictures and $(ls "$to"/T*.csv 2> /dev/null | wc -l) tables in $to"
+  rm -rf "$to"; mv "$to.new" "$to"; echo "  $n of 24 pictures and $(ls "$to"/T*.csv 2> /dev/null | wc -l) tables in $to"
   echo "  on the laptop:  scp 'abhatia@hpc09-node:$PWD/$to/*' ~/TAC/papers/phasing/figures/"
 }
 needs() { case $1 in 1* | 5*) ;; 2* | 7*) echo 1_labels ;; 3*) echo 2_gene_trees ;; 4* | 6*) echo 3_two_A ;; *) echo 4_super_tree ;; esac; }
@@ -120,7 +122,7 @@ case ${1:-} in
       elif [ -e "$S/$s.started" ]; then printf '\n######## %s so far\n' "$s"; tail -n 4 "$S/$s.log"; fi
     done ;;
   figures)
-    for s in DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR54_count_the_copies DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR60_is_regia_a_hybrid DR47_time_network DR49_riparian DR62_tree_with_pies DR63_full_time_tree DR57_blocks_against_blocks DR58_two_As_told_apart; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
+    for s in DR50_dionaea DR51_what_delta_measures DR52_genes_scored DR54_count_the_copies DR28_figures "DR38_tree_figures pictures" DR46_names_control DR48_regia_relatives DR60_is_regia_a_hybrid DR47_time_network DR49_riparian DR65_rearrangements DR62_tree_with_pies DR63_full_time_tree DR57_blocks_against_blocks DR58_two_As_told_apart; do set -- $s; Rscript "DR/$1.R" $2 || echo "  *** $1 failed ***"; done; final ;;
   collect) final ;;
   *) sed -n '2,11s/^# \{0,1\}//p' DR/run_trees.sh ;;
 esac

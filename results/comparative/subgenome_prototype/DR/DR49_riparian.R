@@ -25,6 +25,7 @@
 # OUT  DR/fig/trees/12_riparian.png     ribbons in GENESPACE's colours of the ancestral chromosomes, A, A', B as stripes on the boxes
 #      DR/out/DR49_ribbons.csv
 # RUN  Rscript DR/DR49_riparian.R          under a minute
+#      DR65 runs the first half of it, for the same blocks and ribbons (ONLY_DATA, WITHOUT a species)
 # ============================================================================
 .p <- grep("micromamba_envs/smk", .libPaths(), value=TRUE); if (length(.p)) .libPaths(.p)
 suppressPackageStartupMessages({ library(dplyr); library(readr) })
@@ -62,7 +63,7 @@ if (is.null(L)) { nep <- C %>% filter(genome == "Nepenthes_gracilis") %>% mutate
   gap <- .12*max(tapply(L$len, L$genome, sum))/20; L <- L %>% group_by(genome) %>% mutate(x2=cumsum(len + gap) - gap, x1=x2 - len, mid=(max(x2) + min(x1))/2, x1=x1 - mid, x2=x2 - mid) %>% ungroup() %>% as.data.frame(); from <- "their place on Nepenthes (no saved GENESPACE plot that fits)" }
 L <- L[L$key %in% names(MB), ]; L$row <- rank(-L$row, ties.method="min"); L$row <- match(L$row, sort(unique(L$row), decreasing=TRUE)); L$n <- unname(lengths(MB)[L$key]); X <- function(key, r) { j <- match(key, L$key); L$x1[j] + r/L$n[j]*(L$x2[j] - L$x1[j]) }                # row 1 = the lowest
 least <- .0045*(max(L$x2) - min(L$x1)); for (k in unique(L$row)) { w <- which(L$row == k); w <- w[order(L$x1[w])]; if (length(w) < 2) next; add <- c(0, cumsum(pmax(least - (L$x1[w[-1]] - L$x2[w[-length(w)]]), 0))); L$x1[w] <- L$x1[w] + add - max(add)/2; L$x2[w] <- L$x2[w] + add - max(add)/2 }    # GENESPACE leaves next to no room between the chromosomes of the widest genome. Lengths stay as they are
-RG <- L$genome[match(seq_len(max(L$row)), L$row)]; cat(sprintf("  chromosomes: %d in %d rows, order from %s\n  rows, from below: %s\n", nrow(L), max(L$row), from, paste(sub("Drosera_", "D. ", sub("_gracilis|_muscipula", "", RG)), collapse=", ")))
+RG <- L$genome[match(seq_len(max(L$row)), L$row)]; if (exists("WITHOUT")) RG <- setdiff(RG, WITHOUT); cat(sprintf("  chromosomes: %d in %d rows, order from %s\n  rows, from below: %s\n", nrow(L), max(L$row), from, paste(sub("Drosera_", "D. ", sub("_gracilis|_muscipula", "", RG)), collapse=", ")))
 
 # ---- 4. the ribbons
 R <- list(); links <- NULL
@@ -73,6 +74,7 @@ for (k in seq_len(length(RG) - 1)) { P <- C %>% filter(genome == RG[k], !is.na(s
   links <- rbind(links, data.frame(below=RG[k], above=RG[k+1], loci=nrow(Z), in_ribbons=sum(Z$run > 0)))
   R[[k]] <- Z %>% filter(run > 0) %>% group_by(strip1, strip2, run, part, key1, key2) %>% summarise(loci=n(), anc=names(sort(-table(home)))[1], a1=min(r1) - 1, b1=max(r1), a2=min(r2) - 1, b2=max(r2), turned=isTRUE(suppressWarnings(cor(l1, l2)) < 0)) %>% ungroup() %>% mutate(row=k) }
 R <- bind_rows(R) %>% mutate(x1=X(key1, a1), x2=X(key1, b1), y1=X(key2, ifelse(turned, b2, a2)), y2=X(key2, ifelse(turned, a2, b2)), below=RG[row], above=RG[row+1])
+if (!exists("ONLY_DATA")) {
 wrong <- function(key, a, b, strip) sum(mapply(function(k, a, b, s) { j <- S[S$key == k & S$r1 > a & S$r0 < b, ]; any(j$strip != s) }, key, a, b, strip)); p1 <- S$part[match(R$strip1, S$strip)]; p2 <- S$part[match(R$strip2, S$strip)]; a1 <- S$anc[match(R$strip1, S$strip)]; a2 <- S$anc[match(R$strip2, S$strip)]
 cat(sprintf("  ribbons: %d. Between different subgenomes (homeologs): %d. Ends that touch another block: %d of %d. Between blocks of different ancestral chromosomes: %d\n\n", nrow(R), sum(p1 != p2 & p1 != "N" & p2 != "N"), wrong(R$key1, R$a1, R$b1, R$strip1) + wrong(R$key2, R$a2, R$b2, R$strip2), 2*nrow(R), sum(a1 != a2)))
 nm <- function(g) sub("Drosera_", "", sub("_gracilis|_muscipula", "", g)); print(as.data.frame(R %>% group_by(row, below=nm(below), above=nm(above)) %>% summarise(A=sum(part == "A"), Ap=sum(part == "Ap"), B=sum(part == "B")) %>% ungroup() %>% left_join(links %>% mutate(below=nm(below), above=nm(above)), by=c("below","above")) %>% transmute(below, above, `ribbons A`=A, `A'`=Ap, B, `copies linked`=loci, `% in a ribbon`=round(100*in_ribbons/loci))), row.names=FALSE)
@@ -95,4 +97,4 @@ draw <- function(file, title, sub) { air <- AIR
   text(.12, H - .24, title, adj=c(0, .5), font=2, cex=1.15); text(.12, H - .50, sub, adj=c(0, .5), cex=.72, col=SUB); if (nzchar(NOTE)) text(W - .15, H - .24, NOTE, adj=c(1, .5), font=2, cex=.85, col="#B3261E")
   key <- c(NICE, "no label"); x <- W - .15 - rev(cumsum(rev(strwidth(key, cex=.78) + .36))); rect(x, H - .56, x + .17, H - .44, col=c(CL, GREY), border=NA); text(x + .22, H - .50, key, adj=c(0, .5), cex=.78)
   g <- 2000*sx; rect(LEFT, .13, LEFT + g, .155, col=INK, border=NA); text(LEFT + g + .07, .143, "2,000 genes", adj=c(0, .5), cex=.62, col=SUB); invisible(dev.off()); cat("  wrote DR/fig/trees/", file, "\n", sep="") }
-cat("\n"); draw("12_riparian.png", "Synteny of the subgenomes A, A\u2032 and B", "Stripes: subgenome. Ribbons: ancestral chromosome, in the colours of the bottom row. They join the same subgenome only, no homeologs")
+cat("\n"); draw("12_riparian.png", "Synteny of the subgenomes A, A\u2032 and B", "Stripes: subgenome. Ribbons: ancestral chromosome, in the colours of the bottom row. They join the same subgenome only, no homeologs") }
