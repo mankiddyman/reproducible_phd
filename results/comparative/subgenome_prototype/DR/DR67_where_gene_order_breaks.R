@@ -28,7 +28,8 @@
 # of them the species' own, the others older. Three genomes together: breaks three times denser at the
 # ends were found in 23 of 24 sets, twice as dense in 12 of 24. Where they were spread evenly over the
 # genes, "more at the ends" came out in 1 of 156 tests. "Fewer at the ends" came out in 15, so
-# that one needs a ratio below 0.4 to be believed
+# that one needs a ratio below 0.4 to be believed. All this with about 50 breaks a genome. With
+# 15 to 20, as Dionaea and D. binata have here, three times denser was found in only 11 of 24 sets
 #
 # IN   ../genespace/results/combBed.txt, config/species.csv, config/external_genomes.csv
 # OUT  DR/out/DR67_breaks.csv, DR67_species.csv, DR/fig/trees/18_where_gene_order_breaks.png

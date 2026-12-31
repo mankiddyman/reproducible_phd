@@ -3,8 +3,8 @@
 #
 # The tree is ASTRAL-Pro's (DR36), the lengths are those of all genes joined end to end.
 # A branch has four sides: its two daughters, their sister, and the rest. Four copies can be
-# joined in three ways. The pie shows how often the gene trees do it like the branch (dark) and
-# in the two other ways.
+# joined in three ways. The pie shows how often the gene trees do it like the branch (q1, dark,
+# and the number beside the pie) and in the two other ways (q2, q3).
 #
 # ARE THE TWO OTHERS EQUAL?   Slow sorting alone (ILS) makes them equally frequent. If one of
 #      them is ahead, something else is at work: a cross, gene flow, one copy that overwrote
@@ -13,7 +13,8 @@
 #
 # ASTRAL-Pro writes the same shares (q1, q2, q3) but not which of the two others is which. So
 # they are counted here once more: every quartet of copies at a locus, from the distances
-# along its gene tree, mean over the loci. The largest difference to ASTRAL's q1 is printed
+# along its gene tree, mean over the loci. Pies and numbers show this count. The largest
+# difference to ASTRAL's q1 is printed
 #
 # IN   DR/out/DR36_draw.csv, DR34_distances.csv, DR35_copies.csv
 # OUT  DR/out/DR62_quartets.csv, DR/fig/trees/13_tree_with_pies.png
@@ -40,17 +41,18 @@ print(Q %>% transmute(branch, loci, `like the branch`=round(100*q1), `second`=ro
 cat(sprintf("\n  the first share against ASTRAL-Pro's q1: largest difference %.2f\n", max(abs(Q$q1 - Q$astral), na.rm=TRUE)))
 
 # ---- the figure
-INK <- "#262624"; SUB <- "#66645F"; CL <- c(A="#1D9E75", Ap="#86CDB2", B="#D85A30", mix="#8A8880"); PIE <- c("#33322F", "#A9A69D", "#EFEDE7"); W <- 9.4; H <- 6.9
+INK <- "#262624"; SUB <- "#66645F"; CL <- c(A="#1D9E75", Ap="#86CDB2", B="#D85A30", mix="#8A8880"); PIE <- c("#33322F", "#A9A69D", "#EFEDE7"); W <- 8.8; H <- 6.9; R <- .155; WIDE <- 6.05
 rk <- function(x) min(10*match(ifelse(grepl("_", x), sub(".*_", "", x), ""), c("","A","Ap","B")) + match(sub("_.*", "", x), c("Nepenthes","Dionaea","regia"), nomatch=4)); y0 <- 0; T_$y <- 0; walk <- function(k) { ch <- kids[[as.character(k)]]; v <- if (is.null(ch)) (y0 <<- y0 + 1) else mean(vapply(ch[order(vapply(ch, function(i) rk(tips(i)), 0))], walk, 0)); T_$y[T_$node == k] <<- v; v }; invisible(walk(T_$node[T_$parent == 0]))
-T_$x <- 0; for (i in seq_len(nrow(T_))) if (T_$parent[i] > 0) T_$x[i] <- T_$x[match(T_$parent[i], T_$node)] + T_$length[i]; X <- function(x) .35 + x/max(T_$x)*6.45; Y <- function(y) 1.08 + (y - 1)*.285; T_$k <- vapply(T_$node, function(k) { s <- unique(sub(".*_", "", tips(k))); if (length(s) == 1 && s %in% names(CL)) s else "mix" }, "")
+T_$x <- 0; for (i in seq_len(nrow(T_))) if (T_$parent[i] > 0) T_$x[i] <- T_$x[match(T_$parent[i], T_$node)] + T_$length[i]; X <- function(x) .35 + x/max(T_$x)*WIDE; Y <- function(y) 1.06 + (y - 1)*.288; T_$k <- vapply(T_$node, function(k) { s <- unique(sub(".*_", "", tips(k))); if (length(s) == 1 && s %in% names(CL)) s else "mix" }, "")
 png("DR/fig/trees/13_tree_with_pies.png", width=W*300, height=H*300, res=300, type="cairo"); par(mar=c(0,0,0,0), xpd=NA, family="sans", fg=INK); plot(NA, xlim=c(0, W), ylim=c(H, 0), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i")
 tx <- function(x, y, s, col=INK, cex=.85, adj=0, ...) text(x, y, s, col=col, cex=cex, adj=c(adj, .5), ...); mix <- function(x, y, s, font, col=INK, cex=.85) { w <- mapply(function(s, f) strwidth(s, cex=cex, font=f), s, font); for (i in seq_along(s)) tx(x + c(0, cumsum(w))[i], y, s[i], col, cex, font=font[i]) }
 pie_ <- function(x, y, r, q) { a <- c(0, cumsum(q/sum(q)))*2*pi; for (i in 3:1) { t <- seq(a[i], a[i+1], length.out=80); polygon(x + r*c(0, sin(t)), y - r*c(0, cos(t)), col=PIE[i], border=PIE[i], lwd=.3) }; t <- seq(0, 2*pi, length.out=120); polygon(x + r*sin(t), y - r*cos(t), col=NA, border="white", lwd=2.4); polygon(x + r*sin(t), y - r*cos(t), col=NA, border=INK, lwd=.8) }
 tx(.25, .32, "Every subgenome as a tip of its own", cex=1.25, font=2); if (nzchar(NOTE)) tx(W - .2, .32, NOTE, "#B3261E", .9, 1, font=2); tx(.25, .60, "Pies: the three ways to join the four sides of a branch, and how often the gene trees do it", SUB, .84)
 i <- T_$parent > 0; segments(X(T_$x[match(T_$parent[i], T_$node)]), Y(T_$y[i]), X(T_$x[i]), Y(T_$y[i]), col=CL[T_$k[i]], lwd=3.4, lend=1); for (k in names(kids)) if (k != "0") { z <- T_$y[T_$parent == as.integer(k)]; n <- match(as.integer(k), T_$node); segments(X(T_$x[n]), Y(min(z)), X(T_$x[n]), Y(max(z)), col=CL[T_$k[n]], lwd=3.4, lend=2) }
 e <- T_[T_$name != "", ]; sp <- sub("_.*", "", e$name); tx(X(e$x) + .07, Y(e$y), ifelse(sp %in% c("Dionaea","Nepenthes"), sp, paste("D.", sp)), cex=.88, font=3)
-for (s in c("A","Ap","B")) { z <- e$y[grepl(paste0("_", s, "$"), e$name)]; segments(8.45, Y(min(z)) - .09, 8.45, Y(max(z)) + .09, col=CL[s], lwd=4, lend=1); tx(8.60, Y(mean(range(z))), c(A="A", Ap=paste0("A", PR), B="B")[s], cex=1.35, font=2) }
-for (j in seq_len(nrow(Q))) { n <- match(Q$node[j], T_$node); x <- X(T_$x[n]); y <- Y(T_$y[n]); pie_(x, y, .125, unlist(Q[j, c("q1","q2","q3")])); if (Q$star[j]) tx(x + .16, y + .03, "*", cex=1.5, font=2) }
-yl <- H - .62; pie_(.42, yl, .125, c(.5, .3, .2)); xl <- c(.68, 2.72, 4.62); rect(xl, yl - .07, xl + .14, yl + .07, col=PIE, border=c(NA, NA, "#BDBAB0")); tx(xl + .20, yl, c("q1, like the branch", "q2, the next best way", "q3, the third way"), cex=.80)
-tx(.68, yl + .27, "* q2 and q3 are not equal. Slow sorting alone would make them equal", SUB, .80); s <- .05/max(T_$x)*6.45; segments(8.55 - s, yl, 8.55, yl, lwd=2); tx(8.55 - s/2, yl + .17, "0.05 substitutions per site", SUB, .70, .5)
+for (s in c("A","Ap","B")) { z <- e$y[grepl(paste0("_", s, "$"), e$name)]; segments(8.02, Y(min(z)) - .09, 8.02, Y(max(z)) + .09, col=CL[s], lwd=4, lend=1); tx(8.17, Y(mean(range(z))), c(A="A", Ap=paste0("A", PR), B="B")[s], cex=1.35, font=2) }
+q1_ <- function(x, y, q, up=1, star=FALSE) { tx(x - R - .03, y - up*.115, sprintf("%.0f%%", 100*q), cex=.92, adj=1, font=2); if (star) tx(x + R + .05, y + .035, "*", cex=1.6, font=2) }      # on the outer side of the branch
+for (j in seq_len(nrow(Q))) { n <- match(Q$node[j], T_$node); x <- X(T_$x[n]); y <- Y(T_$y[n]); pie_(x, y, R, unlist(Q[j, c("q1","q2","q3")])); q1_(x, y, Q$q1[j], sign(T_$y[match(T_$parent[n], T_$node)] - T_$y[n]), Q$star[j]) }
+yl <- H - .60; segments(.25, yl, .80, yl, col=CL["mix"], lwd=3.4, lend=1); pie_(.80, yl, R, c(.5, .3, .2)); q1_(.80, yl, .5); xl <- c(1.17, 3.62, 5.46); rect(xl, yl - .07, xl + .14, yl + .07, col=PIE, border=c(NA, NA, "#BDBAB0")); tx(xl + .20, yl, c("q1, like the branch (number)", "q2, the next best way", "q3, the third way"), cex=.82)
+tx(1.17, yl + .29, "* q2 and q3 are not equal. Incomplete lineage sorting alone would make them equal", SUB, .82); s <- .05/max(T_$x)*WIDE; segments(8.12 - s, yl, 8.12, yl, lwd=2); tx(8.12 - s/2, yl + .17, "0.05 substitutions per site", SUB, .72, .5)
 invisible(dev.off()); cat("  wrote DR/fig/trees/13_tree_with_pies.png\n")
