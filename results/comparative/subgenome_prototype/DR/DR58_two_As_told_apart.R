@@ -14,10 +14,11 @@
 #   The same question for the core species with each other and for regia with the core
 #   species. The labels come from one half of the loci, the trees from the other half.
 #   Four copies can pair in three ways:
-#   - A with A and A' with A': both plants have the same two As
-#   - A with A' and A' with A, crosswise: as frequent as the first if the labels mean
-#     nothing (labels by a coin, mean of 1,000)
-#   - each plant's own two: the rule if one plant made its second A by itself
+#   - A with A and A' with A': A and A' split before the species did
+#   - A with A' and A' with A, crosswise: the same tree with the labels swapped. As
+#     frequent as the first if the labels mean nothing (labels by a coin, mean of 1,000)
+#   - each plant's own two: A and A' split after the species did, in each one by itself
+#   So a label only decides between the first two. The third needs no label
 #
 # IN   DR/out/DR35_copies.csv, DR34_distances.csv, DR02_blocks.csv, DR46_names.csv (regia
 #      in part d), DR57_block_pairs.csv (part c), DR/phasing_functions.R
@@ -106,22 +107,23 @@ mix(bx[1], yb[1] - .24, c("scorpioides", paste0(", ", short(BB$s1))), c(3, 1), c
 for (z in 1:2) { y <- mean(yb[z:(z + 1)]); tx(bx[2] + .12, y - .10, sprintf("%d of %d near", c(BB$near1, BB$near2)[z], c(BB$n1, BB$n2)[z]), cex=.92, font=2); tx(bx[2] + .12, y + .10, c("matched", "separated")[z], SUB, .88) }
 
 # c
-head_(X1, Y2, "c", "All blocks", "Every pair of blocks in the core species, every block in regia"); ax <- c(X1 + .30, X1 + 3.95); xx <- function(v) ax[1] + (ax[2] - ax[1])*v
+head_(X1, Y2, "c", "All blocks", ""); mix(X1 + .24, Y2 + .23, c("Every pair of blocks in core ", "Drosera", ", every block in ", "D. regia"), c(1, 3, 1, 3), SUB, .84); ax <- c(X1 + .30, X1 + 3.95); xx <- function(v) ax[1] + (ax[2] - ax[1])*v
 axis_ <- function(y, s, f=1) { sg(ax[1], y, ax[2], y, SUB, 1); for (v in 0:4/4) { sg(xx(v), y, xx(v), y + .05, SUB, 1); tx(xx(v), y + .15, sprintf("%d%%", round(100*v)), SUB, .80, .5) }; mix(mean(ax), y + .36, s, f, SUB, .84, .5) }
 br_ <- seq(0, 1, .05); hs <- hist(pmin(BP$near[BP$same_label], .9999), br_, plot=FALSE)$counts; hd <- hist(pmin(BP$near[!BP$same_label], .9999), br_, plot=FALSE)$counts; y0 <- 6.08; sc <- .92/max(hs + hd)
 for (i in 1:20) { x0 <- xx(br_[i]) + .012; x1 <- xx(br_[i+1]) - .012; if (hd[i]) rect(x0, y0 - sc*hd[i], x1, y0, col="#CFCBC1", border=NA); if (hs[i]) rect(x0, y0 - sc*(hd[i] + hs[i]), x1, y0 - sc*hd[i], col=NEAR, border=NA) }
-axis_(y0, "shared genes that are near"); tx(ax[1], 4.94, sprintf("Core species: %s pairs of blocks", fmt(nrow(BP))), cex=.90, font=2); tx(xx(.30), 5.24, "separated", SUB, .88, .5); tx(xx(.70), 5.24, "matched", INK, .88, .5)
-y0 <- 7.52; mix(ax[1], 6.76, c("regia", sprintf(": %d blocks", nrow(RB))), c(4, 2), cex=.90); RB <- RB %>% arrange(A); lev <- integer(nrow(RB)); last <- rep(-Inf, 40); for (i in seq_len(nrow(RB))) { x <- xx(RB$A[i]); j <- which(last + .13 <= x)[1]; lev[i] <- j; last[j] <- x }; up <- min(.12, .55/max(lev))
+axis_(y0, "shared genes that are near"); mix(ax[1], 4.94, c("Core ", "Drosera", sprintf(": %s pairs of blocks", fmt(nrow(BP)))), c(2, 4, 2), cex=.90); tx(xx(.30), 5.24, "separated", SUB, .88, .5); tx(xx(.70), 5.24, "matched", INK, .88, .5)
+y0 <- 7.52; mix(ax[1], 6.76, c("D. regia", sprintf(": %d blocks", nrow(RB))), c(4, 2), cex=.90); RB <- RB %>% arrange(A); lev <- integer(nrow(RB)); last <- rep(-Inf, 40); for (i in seq_len(nrow(RB))) { x <- xx(RB$A[i]); j <- which(last + .13 <= x)[1]; lev[i] <- j; last[j] <- x }; up <- min(.12, .55/max(lev))
 for (i in seq_len(nrow(RB))) points(xx(RB$A[i]), y0 - .10 - up*(lev[i] - 1), pch=if (RB$lineage[i] == "A") 21 else 24, bg=if (RB$lineage[i] == "A") CA else CP_, col="white", cex=1.25, lwd=.5); axis_(y0, c("genes that vote A: closer to A of ", "Dionaea", " than the other copy"), c(1, 3, 1))
 for (l in 1:2) { x <- ax[2] - c(.70, .22)[l]; points(x, 6.76, pch=c(24, 21)[l], bg=c(CP_, CA)[l], col="white", cex=1.25, lwd=.5); tx(x + .12, 6.76, c(paste0("A", PR), "A")[l], cex=.90, font=2) }
 
 # d
-head_(X2, Y2, "d", "The test: who sits with whom in the gene tree?", "Loci where two plants both have two As. Labels from other loci"); COL <- c("#2F6B57", "#C9C6BD", "#EDEBE5")
-mini <- function(x, y, cols, who) { h <- .15; yy <- y + h*(0:3); sg(x, mean(yy[2:3]), x + .10, mean(yy[2:3]), lwd=1.3); for (k in c(1, 3)) { ym <- mean(yy[k:(k+1)]); sg(x + .10, mean(yy[2:3]), x + .10, ym, lwd=1.3); sg(x + .10, ym, x + .24, ym, lwd=1.3); sg(x + .24, yy[k], x + .24, yy[k+1], lwd=1.3); sg(x + .24, yy[k:(k+1)], x + .38, yy[k:(k+1)], lwd=1.3) }
-  for (k in 1:4) { box_(x + .42, yy[k], cols[k]); tx(x + .59, yy[k], paste("plant", who[k]), SUB, .76) } }
-mx <- X2 + .24 + c(0, 1.42, 2.84); mini(mx[1], 4.98, c(CA, CA, CP_, CP_), c(1, 2, 1, 2)); mini(mx[2], 4.98, c(CA, CP_, CP_, CA), c(1, 2, 1, 2)); mini(mx[3], 4.98, c(CA, CP_, CA, CP_), c(1, 1, 2, 2))
-for (j in 1:3) { rect(mx[j], 5.61, mx[j] + .14, 5.75, col=COL[j], border=if (j == 3) "#C9C6BD" else NA); tx(mx[j] + .20, 5.68, c("A with A", paste0("A with A", PR), "own two")[j], cex=.90, font=2); tx(mx[j] + .20, 5.87, c("both As shared", "crosswise", "own second A")[j], SUB, .80) }
-yy <- c(6.44, 6.74, 7.42, 7.72); lb <- c("our labels", "random labels", "our labels", "random labels"); bx <- c(X2 + 1.26, W - .25)
-tx(X2 + .24, 6.20, sprintf("Core species with each other, %s loci", fmt(TN[1])), cex=.90, font=2); mix(X2 + .24, 7.18, c("regia", sprintf(" with a core species, %s loci", fmt(TN[3]))), c(4, 2), cex=.90)
-for (q in 1:4) { s <- c(0, cumsum(TT[q, ])); tx(X2 + .24, yy[q], lb[q], if (q %% 2) INK else SUB, .84); for (j in 1:3) { a <- bx[1] + (bx[2] - bx[1])*s[j]; b <- bx[1] + (bx[2] - bx[1])*s[j+1]; rect(a, yy[q] - .125, b, yy[q] + .125, col=COL[j], border="white", lwd=1.2); if (b - a > .26) tx((a + b)/2, yy[q], sprintf("%.0f%%", 100*TT[q, j]), if (j == 1) "white" else INK, .84, .5, font=if (q %% 2) 2 else 1) } }
+head_(X2, Y2, "d", "The test: who sits with whom in the gene tree?", "Loci where both species have two As. Labels from other loci"); COL <- c(NEAR, "#A9A69D", "#EFEDE7"); EDGE <- "#BDBAB0"
+mini <- function(x, y, cols, who) { h <- .155; yy <- y + h*(0:3); sg(x, mean(yy[2:3]), x + .08, mean(yy[2:3]), lwd=1.3); for (k in c(1, 3)) { ym <- mean(yy[k:(k+1)]); sg(x + .08, mean(yy[2:3]), x + .08, ym, lwd=1.3); sg(x + .08, ym, x + .19, ym, lwd=1.3); sg(x + .19, yy[k], x + .19, yy[k+1], lwd=1.3); sg(x + .19, yy[k:(k+1)], x + .30, yy[k:(k+1)], lwd=1.3) }
+  for (k in 1:4) { box_(x + .34, yy[k], cols[k]); if (who[k] == 1) tx(x + .51, yy[k], "D. regia", SUB, .78, font=3) else mix(x + .51, yy[k], c("core ", "Drosera"), c(1, 3), SUB, .78) } }
+mx <- X2 + .24 + c(0, 1.40, 2.80); mini(mx[1], 4.96, c(CA, CA, CP_, CP_), c(1, 2, 1, 2)); mini(mx[2], 4.96, c(CA, CP_, CP_, CA), c(1, 2, 1, 2)); mini(mx[3], 4.96, c(CA, CP_, CA, CP_), c(1, 1, 2, 2))
+SAY <- list(c("A with A", paste0("A and A", PR, " split"), "before the species"), c("crosswise", "the same tree, but", "labels swapped"), c("own two", paste0("A and A", PR, " split"), "after the species"))
+for (j in 1:3) { rect(mx[j], 5.61, mx[j] + .14, 5.75, col=COL[j], border=if (j == 3) EDGE else NA); for (k in 1:3) tx(mx[j] + .20, c(5.68, 5.87, 6.03)[k], SAY[[j]][k], if (k == 1) INK else SUB, if (k == 1) .90 else .80, font=if (k == 1) 2 else 1) }
+yy <- c(6.60, 6.88, 7.44, 7.72); lb <- c("our labels", "random labels", "our labels", "random labels"); bx <- c(X2 + 1.26, W - .25); TB <- TT[c(3, 4, 1, 2), ]
+mix(X2 + .24, 6.36, c("D. regia", " and a core ", "Drosera", sprintf(", %s loci", fmt(TN[3]))), c(4, 2, 4, 2), cex=.90); mix(X2 + .24, 7.20, c("Control: two core ", "Drosera", sprintf(", %s loci", fmt(TN[1]))), c(2, 4, 2), cex=.90)
+for (q in 1:4) { s <- c(0, cumsum(TB[q, ])); tx(X2 + .24, yy[q], lb[q], if (q %% 2) INK else SUB, .84); for (j in 1:3) { a <- bx[1] + (bx[2] - bx[1])*s[j]; b <- bx[1] + (bx[2] - bx[1])*s[j+1]; rect(a, yy[q] - .12, b, yy[q] + .12, col=COL[j], border="white", lwd=1.2); if (b - a > .26) tx((a + b)/2, yy[q], sprintf("%.0f%%", 100*TB[q, j]), if (j == 1) "white" else INK, .84, .5, font=if (q %% 2) 2 else 1) } }
 invisible(dev.off()); cat("\n  wrote DR/fig/paper/how_A_and_A2_are_told_apart.png, DR/out/DR58_pairing.csv\n")

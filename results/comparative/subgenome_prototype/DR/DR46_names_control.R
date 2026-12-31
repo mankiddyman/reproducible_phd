@@ -15,6 +15,8 @@
 #   crosswise      A with A', and A' with A
 #   own two        the two copies of one plant sit together. Needs no names
 # If the names made the match, "other genes" would look like "at random".
+# The names of the core species lean on regia's names. So once more, with Dionaea's A alone
+# naming both, regia's copies and the two lineages of the core species (printed only).
 #
 # The rules of DR35, for the names: regia's A is the copy nearer to Dionaea's A
 # (block by block; two blocks that share loci are different copies). The core
@@ -69,7 +71,13 @@ bt <- binom.test(k[1], k[1] + k[2])
 cat("\n  REGIA'S TWO A COPIES AND A CORE SPECIES' TWO: WHO PAIRS WITH WHOM?\n  the same gene trees, read with names from three sources\n\n")
 pr(data.frame(`names made`=c("at random, block by block","from the other half of the loci","as used, from all loci"), loci=c(nrow(Q), N[2], N[3]), `A-A, A'-A' %`=round(100*T_[,1]), `crosswise %`=round(100*T_[,2]), `own two %`=round(100*T_[,3]), check.names=FALSE))
 cat(sprintf("\n  names from the other half: %d matched, %d crosswise. Matched among these: %.0f%% (%.0f to %.0f). If the names made the match: 50%%. p = %.0e\n", k[1], k[2], 100*bt$estimate, 100*bt$conf.int[1], 100*bt$conf.int[2], bt$p.value))
-write_csv(data.frame(names=rownames(T_), loci=c(nrow(Q), N[2], N[3]), matched=T_[,1], crosswise=T_[,2], own_two=T_[,3]), "DR/out/DR46_names.csv")
+# ---- who names the two lineages of the core species? regia's copies and Dionaea's A vote on every ancestral chromosome. And if Dionaea's A does it alone?
+by_ <- function(V) V %>% group_by(home) %>% summarise(loci=n_distinct(locus), a=100*mean(v > 0)) %>% ungroup(); n0 <- by_(bind_rows(VR %>% mutate(v=v*used$regia[piece]), VD)); n1_ <- by_(VR %>% mutate(v=v*used$regia[piece])); n2_ <- by_(VD); g_ <- function(x, w) x[[w]][match(n0$home, x$home)]
+cat("\n  THE NAMES OF THE CORE SPECIES' TWO LINEAGES: votes for the one that is called A, on each ancestral chromosome\n\n"); pr(data.frame(chromosome=n0$home, loci=n0$loci, `all votes %`=round(n0$a), `regia: loci`=g_(n1_, "loci"), `%`=round(g_(n1_, "a")), `Dionaea: loci`=g_(n2_, "loci"), `% `=round(g_(n2_, "a")), check.names=FALSE))
+alone <- function(loci) { n <- names_from(loci); z <- VD %>% filter(locus %in% loci) %>% group_by(home) %>% summarise(m=sign(sum(v))); n$core <- setNames(z$m, z$home); n }
+a1 <- alone(one); a2 <- alone(setdiff(all_, one)); dio <- share(c(read_as(Q[!Q$locus %in% one, ], a1), read_as(Q[Q$locus %in% one, ], a2))); same_ <- 100*mean(n1$regia == n2$regia)
+cat(sprintf("\n  Dionaea's A alone gives the same name on %d of %d chromosomes. Labels of regia's blocks from the two halves of the loci: the same for %.0f%%\n  who pairs with whom, all names from Dionaea's A in the other half of the loci: A with A %.1f%%, crosswise %.1f%%, own two %.1f%% (%d loci)\n", sum(g_(n2_, "a") > 50, na.rm=TRUE), nrow(n0), same_, 100*dio[1]/sum(dio), 100*dio[2]/sum(dio), 100*dio[3]/sum(dio), sum(dio)))
+write_csv(data.frame(names=c(rownames(T_), "dionaea"), loci=c(nrow(Q), N[2], N[3], sum(dio)), matched=c(T_[,1], dio[1]/sum(dio)), crosswise=c(T_[,2], dio[2]/sum(dio)), own_two=c(T_[,3], dio[3]/sum(dio))), "DR/out/DR46_names.csv")
 
 # ---- the figure
 INK <- "#262624"; SUB <- "#66645F"; CA <- "#1D9E75"; CP <- "#86CDB2"; COL <- c("#2F6B57", "#C9C6BD", "#E9E7E1"); W <- 10.4; H <- 4.55
