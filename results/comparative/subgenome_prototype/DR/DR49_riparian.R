@@ -22,8 +22,7 @@
 # IN   DR/out/DR35_copies.csv, DR35_pieces.csv, DR02_blocks.csv,
 #      ../genespace/results/combBed.txt,
 #      ../genespace/riparian/Nepenthes_gracilis_geneOrder_rSourceData.rda
-# OUT  DR/fig/trees/12_riparian.png                        ribbons in the colours of A, A', B
-#      DR/fig/trees/12b_riparian_ancestral_colours.png     the same ribbons in GENESPACE's colours of the ancestral chromosomes, A, A', B on the boxes only
+# OUT  DR/fig/trees/12_riparian.png     ribbons in GENESPACE's colours of the ancestral chromosomes, A, A', B as stripes on the boxes
 #      DR/out/DR49_ribbons.csv
 # RUN  Rscript DR/DR49_riparian.R          under a minute
 # ============================================================================
@@ -33,7 +32,7 @@ options(width=170, dplyr.summarise.inform=FALSE); setwd(Sys.getenv("SUBG_BASE", 
 MIN <- 5; NEAR <- 15
 CL <- c(A="#1D9E75", Ap="#86CDB2", B="#D85A30"); INK <- "#262624"; SUB <- "#66645F"; GREY <- "#D8D5CD"; NICE <- c(A="A", Ap="A\u2032", B="B")
 UNIT <- setNames(colorRampPalette(c("#C4645C","#F5915C","#FFC765","#FCF8D5","#BEF3F9","#66B8FF","#6666FF","#9C63E1","#F4BDFF"))(8), paste0("chr", c(2:7, 9, 10), "_dom"))    # GENESPACE's own (its function gs_colors), as in figure 1
-dark <- function(k) { m <- col2rgb(k)*.78/255; rgb(m[1, ], m[2, ], m[3, ]) }; ink_on <- function(k) ifelse(colSums(col2rgb(k)*c(.299, .587, .114)) > 150, INK, "white")
+dark <- function(k) { m <- col2rgb(k)*.78/255; rgb(m[1, ], m[2, ], m[3, ]) }
 rd <- function(f) read_csv(file.path("DR/out", f), show_col_types=FALSE)
 
 # ---- 1. every gene: its place in the order along its chromosome
@@ -81,20 +80,19 @@ write_csv(R %>% select(below, above, part, ancestral=anc, chr_below=key1, chr_ab
 
 # ---- 5. draw
 W <- 10.4; H <- 7.3; AIR <- .028; LEFT <- 1.32; TOP <- .98; BOT <- .42; HB <- .115; t_ <- seq(0, pi, length.out=60); curve_ <- (1 - cos(t_))/2    # GENESPACE's curve; HB: half the height of a chromosome, AIR: from there to a ribbon, both in inches
-# by="part": ribbons and strips in the colours of A, A', B. by="anc": ribbons in the colours of the ancestral chromosomes, which are the boxes of Nepenthes; A, A', B are on the other boxes only
-draw <- function(file, by, title, sub) { anc <- by == "anc"; air <- if (anc) AIR else 0
+# ribbons in the colours of the ancestral chromosomes, which are the boxes of Nepenthes. A, A', B are two stripes on every other box, with the number between them on white
+draw <- function(file, title, sub) { air <- AIR
   png(file.path("DR/fig/trees", file), width=W*300, height=H*300, res=300, type="cairo"); par(mar=c(0,0,0,0), xpd=NA, family="sans", fg=INK); plot(NA, xlim=c(0, W), ylim=c(0, H), axes=FALSE, xlab="", ylab="", xaxs="i", yaxs="i")
   lo <- min(L$x1); sx <- (W - LEFT - .18)/(max(L$x2) - lo); gx <- function(x) LEFT + (x - lo)*sx; nr <- max(L$row); room <- pmin(pmax(sqrt(tabulate(R$row, nr - 1)/median(tabulate(R$row, nr - 1))), .85), 1.4); if (grepl("Nepenthes", RG[1])) room[1] <- .8; yy <- BOT + HB + c(0, cumsum(room))/sum(room)*(H - TOP - BOT - 2*HB); gy <- function(row) yy[row]      # more room where there are more ribbons
   o <- order(-(abs(R$x2 - R$x1) + abs(R$y2 - R$y1))); for (j in o) { q <- R[j, ]; y0 <- gy(q$row) + HB + air; y3 <- gy(q$row + 1) - HB - air; st <- .07*(y3 - y0); y <- y0 + st + (y3 - y0 - 2*st)*t_/pi    # wide ribbons first, so that narrow ones stay visible
-    l <- gx(q$x1) + (gx(q$y1) - gx(q$x1))*curve_; r <- gx(q$x2) + (gx(q$y2) - gx(q$x2))*curve_; px <- c(l[1], l, l[60], r[60], rev(r), r[1]); py <- c(y0, y, y3, y3, rev(y), y0); k <- if (anc) adjustcolor(UNIT[[q$anc]], .92) else if (grepl("Nepenthes", q$below)) adjustcolor("#C9C5BB", .75) else adjustcolor(CL[[q$part]], .88)
-    polygon(px, py, col=NA, border=adjustcolor("white", if (anc) .9 else .8), lwd=if (anc) 1.5 else 1.1); polygon(px, py, col=k, border=if (anc) dark(UNIT[[q$anc]]) else k, lwd=if (anc) .45 else .35) }    # a white rim keeps neighbours apart; the edge in its own colour keeps a stretched ribbon visible
+    l <- gx(q$x1) + (gx(q$y1) - gx(q$x1))*curve_; r <- gx(q$x2) + (gx(q$y2) - gx(q$x2))*curve_; px <- c(l[1], l, l[60], r[60], rev(r), r[1]); py <- c(y0, y, y3, y3, rev(y), y0); k <- adjustcolor(UNIT[[q$anc]], .92)
+    polygon(px, py, col=NA, border=adjustcolor("white", .9), lwd=1.5); polygon(px, py, col=k, border=dark(UNIT[[q$anc]]), lwd=.45) }    # a white rim keeps neighbours apart; the edge in its own colour keeps a stretched ribbon visible
   for (j in seq_len(nrow(L))) { a <- gx(L$x1[j]); b <- gx(L$x2[j]); y <- gy(L$row[j]); s <- S[S$key == L$key[j] & S$part != "N", ]; rect(a, y - HB, b, y + HB, col="white", border=NA)
-    nep <- anc && L$row[j] == 1 && L$chr[j] %in% names(UNIT); for (z in if (anc) list(c(-HB, HB)) else list(c(-HB, -HB*.45), c(HB*.45, HB))) { rect(a, y + z[1], b, y + z[2], col=if (nep) UNIT[[L$chr[j]]] else GREY, border=NA); if (nrow(s)) rect(gx(X(L$key[j], s$r0)), y + z[1], gx(X(L$key[j], s$r1)), y + z[2], col=CL[s$part], border=NA) }
+    nep <- L$row[j] == 1 && L$chr[j] %in% names(UNIT); for (z in list(c(-HB, -HB*.45), c(HB*.45, HB))) { rect(a, y + z[1], b, y + z[2], col=if (nep) UNIT[[L$chr[j]]] else GREY, border=NA); if (nrow(s)) rect(gx(X(L$key[j], s$r0)), y + z[1], gx(X(L$key[j], s$r1)), y + z[2], col=CL[s$part], border=NA) }
     rect(a, y - HB, b, y + HB, col=NA, border=INK, lwd=.6); v <- if (grepl("_s[0-9]+$", L$chr[j])) sub(".*_s", "", L$chr[j]) else sub("\\D*(\\d+).*", "\\1", L$chr[j]); cx <- max(.36, .6*min(1, .94*(b - a)/strwidth(v, cex=.6)))
-    if (anc && !nep) { w <- min(strwidth(v, cex=cx)/2 + .03, (b - a)/2 - .008); h <- strheight(v, cex=cx)/2 + .027; rect((a + b)/2 - w, y - h, (a + b)/2 + w, y + h, col="white", border=NA) }; text((a + b)/2, y, v, cex=cx, col=if (nep) ink_on(UNIT[[L$chr[j]]]) else INK) }
+    text((a + b)/2, y, v, cex=cx, col=INK) }
   for (k in seq_len(nr)) text(LEFT - .12, gy(k), sub("Drosera_", "D. ", sub("_gracilis|_muscipula", "", RG[k])), adj=c(1, .5), font=3, cex=.86)
   text(.12, H - .24, title, adj=c(0, .5), font=2, cex=1.15); text(.12, H - .50, sub, adj=c(0, .5), cex=.72, col=SUB); if (nzchar(NOTE)) text(W - .15, H - .24, NOTE, adj=c(1, .5), font=2, cex=.85, col="#B3261E")
   key <- c(NICE, "no label"); x <- W - .15 - rev(cumsum(rev(strwidth(key, cex=.78) + .36))); rect(x, H - .56, x + .17, H - .44, col=c(CL, GREY), border=NA); text(x + .22, H - .50, key, adj=c(0, .5), cex=.78)
   g <- 2000*sx; rect(LEFT, .13, LEFT + g, .155, col=INK, border=NA); text(LEFT + g + .07, .143, "2,000 genes", adj=c(0, .5), cex=.62, col=SUB); invisible(dev.off()); cat("  wrote DR/fig/trees/", file, "\n", sep="") }
-cat("\n"); draw("12_riparian.png", "part", "A, A\u2032 and B, followed from species to species", "Ribbons join copies of the same subgenome only. Chromosomes in gene order. A\u2032 starts at D. regia: Dionaea has none")
-draw("12b_riparian_ancestral_colours.png", "anc", "Synteny of the subgenomes A, A\u2032 and B", "Boxes: subgenome. Ribbons: ancestral chromosome, in the colours of the bottom row. They join the same subgenome only, no homeologs")
+cat("\n"); draw("12_riparian.png", "Synteny of the subgenomes A, A\u2032 and B", "Stripes: subgenome. Ribbons: ancestral chromosome, in the colours of the bottom row. They join the same subgenome only, no homeologs")
