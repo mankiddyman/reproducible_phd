@@ -2,13 +2,16 @@
 """tac_figures.py -- the four gene-scan figures of the January 2027 TAC report, drawn from the scan's own result tables.
 
 Plan "Four TAC report figures: design, null result, lineage grid, Droseraceae" (approved 2026-12-21), redrawn on
-2026-12-22 after review. Draws only: every number on a figure is read from a result table of the plan "Branch-level
-loss scan over seven origins, verified on genomes" or recomputed with that scan's own functions (scan_tiers.py,
-scan_copies.py, scan_sets.py), whose scores and p-values are checked against the tables before anything is drawn.
+2026-12-22 after review, Figure 2 again on 2027-01-01. Draws only: every number on a figure is read from a result
+table of the plan "Branch-level loss scan over seven origins, verified on genomes" or recomputed with that scan's own
+functions (scan_tiers.py, scan_copies.py, scan_sets.py), whose scores and p-values are checked against the tables
+before anything is drawn.
 
   Figure 1  fig1_design.png        seven origins of holocentricity (T2-T8) on the declared tree of the 21 genomes
-  Figure 2  fig2_no_signature.png  a: how the label-swap test works (schematic); b-e: the real labelling among the
-                                   127 swaps for gene losses, copy gains, copy decreases and kinetochore complexes
+  Figure 2  fig2_no_signature.png  a: five genome-wide tests, the score with the real labels among those with swapped
+                                   labels (one dot each), on the counts that the text gives; b: a family that
+                                   counts as 'fewer copies' at T3 and T4 because both are compared with Juncus and
+                                   rice; c: per origin, the centromere genes missing on either side
   Figure 3  fig3_lineages.png      the panel genes in the 21 genomes under the declared tree (TPXL6-short left out,
                                    22 Dec): present, fragment or absent, N where an assembly gap sits at the place
   Figure 4  fig4_droseraceae.png   a: KNL2, profile hits and the blocks syntenic to Nepenthes' two KNL2 places, their
@@ -19,9 +22,11 @@ Inputs, relative to --repo (the repository, or an unpacked bundle with the same 
 gene_scan/analysis:
   Figure 1  config/gene_scan_species_tree.txt, config/gene_scan.csv, config/species.csv
   Figure 2  config/gene_scan_analysis.yaml; A/main/genes.tsv, transitions.tsv, tiers.tsv; A/copies*/copy_tiers.tsv;
-            A/sets/final_calls.tsv, complex_tests.tsv; A/panel/calls.tsv. The scores of all 128 labellings are
-            recomputed by importing scan_tiers.py and scan_sets.py and running scan_copies.py (its own outputs go to
-            <out>/fig2_work); every real score and p must equal the stored tables, else the script stops.
+            A/sets/final_calls.tsv, complex_tests.tsv; A/panel/calls.tsv; A/gene_trees/panel_tree_calls_BUB3_SGO.tsv
+            (SGO in Luzula); config/gene_scan_panel_controls.csv (the papers' calls, facts sheet only). The scores
+            of all 128 labellings are recomputed by importing scan_tiers.py and scan_sets.py and running
+            scan_copies.py (its own outputs go to <out>/fig2_work). The script stops if a real score or p differs
+            from the stored tables, or if panel c and Figure 3 disagree on a missing gene.
   Figure 3  A/sets/final_calls.tsv (the calls of 18 Dec); A/profile/KNL2/verdict.tsv (KNL2 in the six Droseraceae);
             A/gene_trees/panel_tree_calls_BUB3_SGO.tsv (SGO in Luzula); A/panel/calls.tsv (CENH3 copies);
             A/gene_trees/panel_SYN/labels.tsv, panel_tree_KLE.txt and A/panel/members.tsv (SYN4 copies);
@@ -240,7 +245,25 @@ def fig1(repo, out_png, commit=""):
 
 # ---------------------------------------------------------------- Figure 2
 SCRIPTS = os.path.join("workflow", "scripts", "comparative")
-SWAP = "#b4b4b4"        # the 127 label swaps
+DOT = "#a9a9a9"         # one label swap
+ZONE = "#efe4f3"        # beyond every swap: where a signal would lie
+BOTH = "#dcdcdc"        # a gene missing on both sides of an origin
+FIG2_ROWS = [   # key in the scores, label, rule, axis ticks, height in inches, indented
+    ("loss", "Gene families lost", "on \u2265 3 holocentric and\n\u2264 1 monocentric branches", (0, 100, 200), 0.66,
+     False),
+    ("gain", "Families with more copies", "\u2265 2\u00d7 on \u2265 3 holocentric,\nno monocentric branch",
+     (0, 20, 40, 60), 0.55, False),
+    ("decrease", "Families with fewer copies", "\u2264 \u00bd on \u2265 3 holocentric,\nno monocentric branch",
+     (0, 10, 20, 30, 40), 0.68, False),
+    ("decrease_noT3T4", "the same without T3 and T4", "five origins, 31 swaps", (0, 2, 4, 6, 8), 0.55, True),
+    ("complexes_final", "Centromere complexes hit", "a gene lost on the holocentric\nside of an origin (see c)",
+     (0, 2, 4, 6), 0.55, False),
+]
+FIG2_FAMILY = "OG0007949"       # panel b's example: fewer copies at T3 and at T4
+FIG2_TIPS = {   # panel b's rows, top to bottom -> their genomes (the same copy number in both, else the script stops)
+    "Chionographis": ("Chionographis_japonica",), "Chamaelirium": ("Chamaelirium_luteum",), "rice": ("Oryza_sativa",),
+    "Juncus": ("Juncus_effusus",), "Luzula": ("Luzula_sylvatica", "Luzula_pallescens"),
+    "Carex, Rhynchospora": ("Carex_sylvatica", "Rhynchospora_breviuscula")}
 
 
 def scan_module(code, name):
@@ -266,16 +289,128 @@ class InDir:
         os.chdir(self.old)
 
 
+def centromere_calls(repo):
+    """(genome, panel gene) -> present, lost or unknown (an assembly gap at its place): sets/final_calls.tsv, with the
+    losses that a gene tree rejected set to present (SGO in Luzula), as in Figure 3"""
+    fc = pd.read_csv(os.path.join(repo, AN, "sets", "final_calls.tsv"), sep="\t")
+    tc = pd.read_csv(os.path.join(repo, AN, "gene_trees", "panel_tree_calls_BUB3_SGO.tsv"), sep="\t")
+    calls = {(r["species"], r["unit"]): r["final"] for _, r in fc.iterrows()}
+    for _, r in tc[tc["verdict"] == "loss rejected"].iterrows():
+        for sp in str(r["holo_species"]).split(","):
+            calls[(sp, r["gene"])] = "present"
+    return calls
+
+
+def calls_from_papers(repo, calls):
+    """The calls that an assembly gap leaves unknown and a paper settles (config/gene_scan_panel_controls.csv)
+    -> {(genome, gene): (lost or present, what the paper reports)}"""
+    pub = pd.read_csv(os.path.join(repo, "config", "gene_scan_panel_controls.csv"))
+    out = {}
+    for _, r in pub.iterrows():
+        k, e = (r["species"], r["unit"]), str(r["expected"])
+        if calls.get(k) == "unknown" and e != "not tested":
+            out[k] = ("lost" if e in ("absent", "remnant") else "present",
+                      f"{e}, {' '.join(str(r['source']).split()[:2])}")
+    return out
+
+
+def short_names(units):
+    """BMF1, BMF2, BMF3, MAD2 -> BMF1\u20133, MAD2"""
+    out, i = [], 0
+    while i < len(units):
+        m = re.match(r"^([A-Z]+)(\d+)$", units[i])
+        j = i
+        while m and j + 1 < len(units):
+            q = re.match(r"^([A-Z]+)(\d+)$", units[j + 1])
+            if not q or q.group(1) != m.group(1) or int(q.group(2)) != int(m.group(2)) + (j + 1 - i):
+                break
+            j += 1
+        out.append(f"{units[i]}\u2013{units[j][len(m.group(1)):]}" if j - i >= 2 else units[i])
+        i = j + 1 if j - i >= 2 else i + 1
+    return ", ".join(out)
+
+
+def one_sided_losses(calls, cx_units, T, H, S, leave_out=()):
+    """Panel c: per origin and side, the centromere genes with no copy in any genome of that side.
+      hit   the other side has the gene, and it is lost in every genome of this side; one entry per complex
+      gap   the other side has the gene; at least one genome here has an assembly gap at its place: not counted
+      both  no genome of either side has it: no difference between the sides
+    -> dict(origins, holo {t: [(genes, kind, complex)]}, mono {...})"""
+    kinds = ("hit", "gap", "both")
+    out = dict(origins=list(T), holo={}, mono={})
+    for i, t in enumerate(T):
+        got = {"holo": [], "mono": []}
+        for cx, units in cx_units.items():
+            bag = {(s, k): [] for s in ("holo", "mono") for k in kinds}
+            for u in units:
+                if u in leave_out:
+                    continue
+                h = [calls[(x, u)] for x in sorted(H[i])]
+                m = [calls[(x, u)] for x in sorted(S[i])]
+                mh, mm = "present" not in h, "present" not in m
+                if mh and mm:
+                    bag[("holo", "both")].append(u)
+                    bag[("mono", "both")].append(u)
+                elif mh:
+                    bag[("holo", "hit" if all(x == "lost" for x in h) else "gap")].append(u)
+                elif mm:
+                    bag[("mono", "hit" if all(x == "lost" for x in m) else "gap")].append(u)
+            for (side, kind), us in bag.items():
+                if us:
+                    got[side].append((short_names(us), kind, cx))
+        for side in got:
+            out[side][t] = sorted(got[side], key=lambda q: kinds.index(q[1]))
+    return out
+
+
+def candidate_families(d, kmin, mmax, groups):
+    """The families behind a 'candidates' count of scan_copies.labellings with the real labels: the event on >= kmin
+    holo and <= mmax sister branches, transitions with the same sister counting it once -> [(family, origins)]"""
+    T, hs, ms = d["T"], d["HL"], d["ML"].copy()
+    keep = list(range(len(T)))
+    for grp in groups:
+        if len(grp) > 1:
+            ms[:, grp[0]] = ms[:, grp].any(1)
+            keep = [i for i in keep if i not in grp[1:]]
+    sel = d["INF"].any(1) & (hs.sum(1) >= kmin) & (ms[:, keep].sum(1) <= mmax)
+    fam = list(d["genes"]["family"])
+    return [(fam[i], tuple(t for t, x in zip(T, hs[i]) if x)) for i in sel.nonzero()[0]]
+
+
+def shared_comparison(genes, families):
+    """T3 and T4 are both compared with Juncus and rice. For each of the families that count at both: is the copy
+    number of Chionographis and Chamaelirium, which branched off before rice, nearer to that of the holocentrics of T3
+    and T4 (then the simplest reading is an extra copy in Juncus and rice) or to that of Juncus and rice? From gene
+    counts, no gene trees -> dict(holo, compared, even, absent: number of families)"""
+    g = genes.set_index("family")
+    n = dict(holo=0, compared=0, even=0, absent=0)
+    for f in families:
+        def mean(tips, row=g.loc[f]):
+            sp = [s for t in tips for s in FIG2_TIPS[t]]
+            return sum(float(row["n_" + s]) for s in sp) / len(sp)
+        m = mean(("Chionographis", "Chamaelirium"))
+        a, b = abs(m - mean(("Luzula", "Carex, Rhynchospora"))), abs(m - mean(("rice", "Juncus")))
+        n["absent" if m == 0 else "holo" if a < b else "compared" if b < a else "even"] += 1
+    return n
+
+
 def swap_values(repo, code, scratch):
-    """Every labelling's score (labelling 0 = the real one), recomputed with the scan's own functions from the stored
-    inputs; every real score and p is checked against the stored tables and the script stops if one differs.
+    """Every labelling's score (labelling 0 = the real labels, the last = all origins swapped), recomputed with the
+    scan's own functions from the stored inputs; every real score and p is checked against the stored tables and the
+    script stops if one differs.
       loss                          families lost on >= 3 holo and <= 1 mono branches (scan_tiers.labellings, C)
-      gain, decrease                families whose copy number changed so on >= 3 holo and no sister branch
-                                    (scan_copies.labellings, C)
-      complexes                     origins with a gene of a complex lost on the holo side, summed over the
-                                    complexes (scan_sets.complex_scores, K)
+      gain, decrease, either        families whose copy number changed so on >= 3 holo and no sister branch
+                                    (scan_copies.labellings, C); *_noT3T4: the five other origins, 32 labellings
+      complexes                     complex x origin pairs with a gene lost on the holo side (scan_sets.
+                                    complex_scores, K), from the calls as stored
+      complexes_final               the same from centromere_calls(), i.e. with SGO present in Luzula: Figure 2
+      complexes_papers              the same with the calls that a paper settles added (facts sheet only)
       loss|set|alpha, <dir>|set|alpha|run   the rate-adjusted genome-wide counts (G), runs all7 and noT3T4
-    -> (scores: dict key -> array of 128; stored: dict key -> (p, extra); checks: list of str)"""
+    stored holds the p of each, and
+      decrease|families             the origins of each family behind decrease|conserved_in_mono|0.001|all7
+      fewer|families, fewer|shared  (family, origins) behind `decrease`, and shared_comparison() of those at T3 and T4
+      family, losses, papers        panel b's example, panel c, and calls_from_papers()
+    -> (scores: dict key -> array of 128 or 32; stored; checks: list of str)"""
     import collections
     import contextlib
     import io
@@ -290,18 +425,21 @@ def swap_values(repo, code, scratch):
     alphas = [float(x) for x in cfg.get("family_alpha", [0.001, 0.0001])]
     checks, scores, stored = [], {}, {}
 
+    def keep_score(key, vals):
+        scores[key] = np.asarray(vals).astype(int)
+        stored[key] = st.p_at_least(scores[key], scores[key][0])
+
     def check(key, name, vals, observed, p_ref):
-        p = st.p_at_least(vals, vals[0])
+        keep_score(key, vals)
+        p = stored[key]
         ok = int(observed) == int(vals[0]) and abs(float(p_ref) - p) < 1e-9
         checks.append(f"{'ok' if ok else 'DIFFERS'}  {name}: real {int(vals[0])}, p {p:.4f} "
                       f"(stored {int(observed)}, {float(p_ref):.4f}), {len(vals)} labellings")
         if not ok:
             raise SystemExit("Figure 2: a recomputed score differs from the stored table:\n" + checks[-1])
-        scores[key] = np.asarray(vals)
-        stored[key] = p
 
     d = st.load_run(out, "main")
-    O, E, C, G, N, _ = st.labellings(d, max_abs, kmin, mmax, alphas)
+    _O, _E, C, G, _N, _ = st.labellings(d, max_abs, kmin, mmax, alphas)
     tt = pd.read_csv(os.path.join(out, "main", "tiers.tsv"), sep="\t")
     ref = tt[(tt["set"] == "all") & (tt["test"] == "candidates")].iloc[0]
     check("loss", f"families lost on >= {kmin} holo and <= {mmax} mono branches", C[:, 0], ref["observed"],
@@ -318,7 +456,7 @@ def swap_values(repo, code, scratch):
 
     def recording(*args, **kw):
         r = orig(*args, **kw)
-        captured.append(r)
+        captured.append((args, r))
         return r
 
     sc.labellings = recording
@@ -337,11 +475,24 @@ def swap_values(repo, code, scratch):
             finally:
                 sys.argv = old_argv
             ct = pd.read_csv(os.path.join(out, stored_dir, "copy_tiers.tsv"), sep="\t")
-            for (dname, _w, _t), res in zip(sc.DIRECTIONS, captured):
+            for (dname, _w, _t), (args_, res) in zip(sc.DIRECTIONS, captured):
                 Cc, Gc = res[2], res[3]
-                if tag == "all7":
-                    ref = ct[(ct["direction"] == dname) & (ct["set"] == "all") & (ct["test"] == "candidates")].iloc[0]
-                    check(dname, f"copy {dname}, candidates, all families", Cc[:, 0], ref["observed"], ref["p_swaps"])
+                if tag == "all7" and dname == "decrease":
+                    stored["decrease|families"] = decrease_families(st, *args_, alpha=alphas[0])
+                    cd, _a, ck, cm, _al, groups = args_
+                    stored["fewer|families"] = candidate_families(cd, ck, cm, groups)
+                    stored["fewer|shared"] = shared_comparison(
+                        cd["genes"], [f for f, o in stored["fewer|families"] if "T3" in o and "T4" in o])
+                    row = cd["genes"].set_index("family").loc[FIG2_FAMILY]
+                    n = {tip: {int(row["n_" + s]) for s in sp} for tip, sp in FIG2_TIPS.items()}
+                    at = dict(stored["fewer|families"]).get(FIG2_FAMILY, ())
+                    if any(len(v) != 1 for v in n.values()) or not {"T3", "T4"} <= set(at):
+                        raise SystemExit(f"Figure 2b: {FIG2_FAMILY} does not count at T3 and T4, or its copies differ "
+                                         f"within a row: {n}, {at}")
+                    stored["family"] = dict(name=FIG2_FAMILY, copies={k: min(v) for k, v in n.items()}, origins=at)
+                ref = ct[(ct["direction"] == dname) & (ct["set"] == "all") & (ct["test"] == "candidates")].iloc[0]
+                check(dname + ("" if tag == "all7" else f"_{tag}"), f"copy {dname}, candidates, all families, {tag}",
+                      Cc[:, 0], ref["observed"], ref["p_swaps"])
                 for s, sname in enumerate(("all", "conserved_in_mono")):
                     sel = ct[(ct["direction"] == dname) & (ct["set"] == sname) & (ct["test"] == "genome_wide")]
                     for j, a in enumerate(alphas):
@@ -349,61 +500,60 @@ def swap_values(repo, code, scratch):
                               Gc[:, s, j], sel.iloc[j]["observed"], sel.iloc[j]["p_swaps"])
     finally:
         sc.labellings = orig
+    for key, found in ((f"decrease|conserved_in_mono|{alphas[0]:g}|all7", stored["decrease|families"]),
+                       ("decrease", stored["fewer|families"])):
+        if len(found) != int(scores[key][0]):
+            raise SystemExit(f"Figure 2: the families found for {key} do not add up to its count {int(scores[key][0])}")
 
     ss = scan_module(code, "scan_sets")
-    fin = pd.read_csv(os.path.join(out, "sets", "final_calls.tsv"), sep="\t").to_dict("records")
-    calls = pd.read_csv(os.path.join(out, "panel", "calls.tsv"), sep="\t").to_dict("records")
+    fin = pd.read_csv(os.path.join(out, "sets", "final_calls.tsv"), sep="\t")
+    panel = pd.read_csv(os.path.join(out, "panel", "calls.tsv"), sep="\t").to_dict("records")
     T = d["T"]
     n, L = len(T), 2 ** len(T)
     rates = []
     for lab in range(L):
         swap = np.array([(lab >> i) & 1 for i in range(n)], dtype=bool)
         rates.append(ss.branch_rates((d["HL"] & ~swap) | (d["ML"] & swap), d["INF"]))
-    uev = ss.unit_events(fin, T, d["H"], d["S"])
     cx_units = collections.OrderedDict()
-    for r in calls:
+    for r in panel:
         if isinstance(r.get("complex"), str) and r["complex"]:
             cx_units.setdefault(r["complex"], [])
             if r["unit"] not in cx_units[r["complex"]]:
                 cx_units[r["complex"]].append(r["unit"])
-    names, _holo, _mono, _m, K, EX, PS, PA = ss.complex_scores(cx_units, uev, T, rates, L)
+
+    def complex_run(calls_):
+        uev = ss.unit_events([dict(species=a, unit=b, final=c) for (a, b), c in calls_.items()], T, d["H"], d["S"])
+        return ss.complex_scores(cx_units, uev, T, rates, L)
+
+    names, _h, _m, _k, K, EX, PS, PA = complex_run({(r["species"], r["unit"]): r["final"] for _, r in fin.iterrows()})
     cxt = pd.read_csv(os.path.join(out, "sets", "complex_tests.tsv"), sep="\t")
     allc = cxt[cxt["complex"] == "all complexes"].iloc[0]
-    check("complexes", "origins with a holo-side loss, summed over the complexes", K.sum(1),
-          allc["transitions_with_holo_loss"], allc["p_raw"])
+    check("complexes", "complexes hit on the holo side, as stored", K.sum(1), allc["transitions_with_holo_loss"],
+          allc["p_raw"])
     pa = float((PA <= PA[0] + 1e-12).mean())
     if abs(pa - float(allc["p_rate_adjusted"])) > 1e-9:
         raise SystemExit(f"Figure 2: complexes, rate-adjusted p {pa} differs from the stored {allc['p_rate_adjusted']}")
-    stored["complexes|rate"] = pa
-    stored["complexes|expected"] = float(EX[0].sum())
-    for ci, c in enumerate(names):
-        v = PS[:, ci]
-        stored[f"complex|{c}|rate"] = float((v <= v[0] + 1e-12).mean())
-        stored[f"complex|{c}|observed"] = int(K[0, ci])
     checks.append(f"ok  complexes, rate-adjusted: p {pa:.4f} (stored {float(allc['p_rate_adjusted']):.4f})")
+    stored["complexes|expected"] = float(EX[0].sum())
+
+    calls = centromere_calls(repo)
+    stored["papers"] = calls_from_papers(repo, calls)
+    keep_score("complexes_final", complex_run(calls)[4].sum(1))
+    keep_score("complexes_papers", complex_run({**calls, **{k: v[0] for k, v in stored["papers"].items()}})[4].sum(1))
+    losses = one_sided_losses(calls, cx_units, T, d["H"], d["S"], LEFT_OUT)
+    hits = [sum(k == "hit" for t in T for _g, k, _c in losses[side][t]) for side in ("holo", "mono")]
+    want = [int(scores["complexes_final"][0]), int(scores["complexes_final"][-1])]
+    if hits != want:
+        raise SystemExit(f"Figure 2c: {hits} hits drawn (holocentric, monocentric side), the test counts {want}")
+    stored["losses"] = losses
+    f3 = {(r["species"], r["unit"]): r["state"] for _, r in profile_states(repo)[0].iterrows()}
+    for i, t in enumerate(T):
+        for sp in (d["H"][i], d["S"][i]):
+            for u in {u for us in cx_units.values() for u in us}:
+                if all(calls[(x, u)] != "present" for x in sp) != all(f3[(x, u)] != "present" for x in sp):
+                    raise SystemExit(f"Figure 2c and Figure 3 disagree on {u} at {t} in {sorted(sp)}")
+    checks.append("ok  panel c: at every origin the genes missing on each side are those that Figure 3 draws missing")
     return scores, stored, checks
-
-
-def cherries(ax, x0, y0, w, swapped=(), losses=()):
-    """Schematic: the seven origins T2-T8 as cherries, holocentric branch on the left (purple, filled tip) and its
-    monocentric sister on the right (grey, open tip); in `swapped` origins the two labels are exchanged (marked by a
-    double arrow); `losses` = (origin, 'L' or 'R') pairs, an x on that branch."""
-    step = w / 7
-    for i in range(7):
-        cx = x0 + (i + 0.5) * step
-        holo_left = i not in swapped
-        for side, dx in (("L", -1), ("R", 1)):
-            holo = (side == "L") == holo_left
-            xt = cx + dx * step * 0.27
-            ax.plot([cx, xt], [y0, y0 + 0.28], color=HOLO if holo else BRANCH, lw=1.6 if holo else 1.0,
-                    solid_capstyle="butt", zorder=2)
-            ax.plot(xt, y0 + 0.32, "o", ms=4.0, mfc=HOLO if holo else "white", mec=HOLO if holo else MONO_EDGE,
-                    mew=0.9, zorder=3)
-            if (i, side) in losses:
-                ax.plot((cx + xt) / 2, y0 + 0.14, marker="x", ms=5.0, mew=1.4, color="black", zorder=4)
-        ax.text(cx, y0 - 0.05, f"T{i + 2}", ha="center", va="top", fontsize=7, color=META)
-        if i in swapped:
-            ax.text(cx, y0 + 0.43, "\u21c4", ha="center", va="bottom", fontsize=8, color="black")
 
 
 def fmt_p(p):
@@ -415,127 +565,289 @@ def fmt_p(p):
     return str(q.quantize(Decimal(1).scaleb(q.adjusted() - 1), rounding=ROUND_HALF_UP))
 
 
-def null_panel(ax, vals, p, title, sub, xlabel, expected=None):
-    """The 127 swapped labellings as a histogram (grey) and the real one (purple line), with its count and p."""
+def decrease_families(st, d, max_abs, kmin, mmax, alphas, groups, alpha=0.001):
+    """The families that 'copy decreases, rate-adjusted, conserved families' counts in the real labelling, found as
+    scan_copies.labellings finds them (branch rates within the conserved set; transitions that share a sister count
+    that sister branch once), with the origins where each decreased. -> list of tuples of origin names"""
     import numpy as np
-    vals = np.asarray(vals)
-    real, swaps = int(vals[0]), vals[1:]
-    hi = int(max(vals.max(), 1))
-    bw = max(1, int(np.ceil((hi + 1) / 24)))
-    edges = np.arange(0, hi + 2 * bw, bw) - 0.5 * (bw == 1)
-    cnt, _e, _p = ax.hist(swaps, bins=edges, color=SWAP, edgecolor="white", linewidth=0.3, zorder=1)
-    top = cnt.max()
-    ax.set_ylim(0, top * 1.45)
-    ax.axvline(real, color=HOLO, lw=1.8, zorder=3)
-    if expected is not None:
-        ax.axvline(expected, color="black", lw=0.9, ls=(0, (3, 2)), zorder=2)
-        ax.text(expected - 0.4, top * 0.62, f"expected\n{expected:.1f}", ha="right", va="top", fontsize=7,
-                linespacing=1.15)
-    right = max(edges[-1] + bw * 0.5, (expected + 1.5 * bw) if expected is not None else 0)
-    ax.set_xlim(edges[0] - bw * 0.5, right)
-    on_right = (real - edges[0]) / (right - edges[0]) > 0.55
-    tx_ = 0.42 if expected is not None else 0.03 if on_right else 0.97
-    ax.text(tx_, 0.97, f"real {real}\np = {fmt_p(p)}", transform=ax.transAxes,
-            ha="left" if (on_right or expected is not None) else "right", va="top", fontsize=8, color=HOLO,
-            linespacing=1.2)
-    ax.set_xlabel(xlabel, labelpad=2)
-    ax.text(0.0, 1.17, title, transform=ax.transAxes, ha="left", va="bottom", fontsize=8)
-    ax.text(0.0, 1.04, sub, transform=ax.transAxes, ha="left", va="bottom", fontsize=7, color=META)
-    ax.tick_params(axis="both", length=2, pad=1.5)
-    ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins=3, integer=True))
-    ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins=4, integer=True))
+    T, n = d["T"], len(d["T"])
+    hs, ms = d["HL"].copy(), d["ML"].copy()
+    keep = list(range(n))
+    for grp in groups:
+        if len(grp) > 1:
+            ms[:, grp[0]] = ms[:, grp].any(1)
+            keep = [i for i in keep if i not in grp[1:]]
+    ms = ms[:, keep]
+    holo_sp = set().union(*d["H"])
+    mono_idx = [j for j, sp in enumerate(d["species"]) if sp not in holo_sp]
+    m = d["INF"].any(1) & (d["PRES"][:, mono_idx].sum(1) >= len(mono_idx) - max_abs)
+    inf_m = d["INF"][m]
+    p = (hs[m] & inf_m).sum(0) / np.maximum(inf_m.sum(0), 1)
+    tail = st.tail_probs(p, inf_m)
+    kh, km = hs[m].sum(1), ms[m].sum(1)
+    pf = np.where(kh > 0, tail[np.arange(m.sum()), np.minimum(kh, tail.shape[1] - 1)], 1.0)
+    sel = (pf <= alpha) & (km <= mmax)
+    return [tuple(t for t, x in zip(T, row) if x) for row in hs[m][sel]]
+
+
+def rank_of(v, i):
+    """How many labellings score at least as high as labelling i, itself included: 1 = above all; p = rank / n."""
+    import numpy as np
+    v = np.asarray(v)
+    return int((v >= v[i]).sum())
+
+
+def stack(vals, to_x, step, unit_in):
+    """Dot positions (value, x, row): columns `step` wide; where one count is wider than two columns, a block centred
+    on it."""
+    import numpy as np
+    out = []
+    vals = np.sort(np.asarray(vals))
+    if unit_in >= 2 * step:
+        ncol = max(1, int(unit_in * 0.78 // step))
+        for v in np.unique(vals):
+            n = int((vals == v).sum())
+            for i in range(n):
+                row, col = divmod(i, ncol)
+                in_row = min(ncol, n - row * ncol)
+                out.append((v, to_x(v) + (col - (in_row - 1) / 2) * step, row))
+    else:
+        height = {}
+        for v in vals:
+            c = round(to_x(v) / step)
+            out.append((v, c * step, height.get(c, 0)))
+            height[c] = height.get(c, 0) + 1
+    return out
 
 
 def fig2(repo, code, out_png, scratch, commit="", sw=None):
+    """The genome-wide tests. a: each test's score with the real labels among its scores with swapped labels (every dot
+    one swap), on the counts that the text gives; b: why 'fewer copies' came closest: one family that counts at T3 and
+    at T4 because both are compared with Juncus and rice; c: per origin, the centromere genes missing on the
+    holocentric side and on the monocentric side."""
+    import textwrap
     import numpy as np
+    from matplotlib.patches import FancyBboxPatch, Rectangle
     if sw is None:
         sw = swap_values(repo, code, scratch)
-    scores, stored, checks = sw
-    W, Hf = WIDTH_IN, 5.3
-    fig = plt.figure(figsize=(W, Hf))
+    scores, stored, _checks = sw
+    losses = stored["losses"]
+    shown = {}
+    for t in losses["origins"]:
+        for side in ("holo", "mono"):
+            for genes, _kind, cx in losses[side][t]:
+                shown.setdefault(cx, [])
+                shown[cx] += [g for g in genes.split(", ") if g not in shown[cx]]
+    notes = ("Real data, 21 genomes, seven origins (T2\u2013T8). Copies: compared with the monocentric sister and the "
+             "outgroup, relative to each genome\u2019s usual number. Filled circle: holocentric. c: one filled box = one "
+             "complex: " + ", ".join(f"{COMPLEX_IN_TEXT.get(c, c)} ({', '.join(shown[c])})" for c in COMPLEX_ORDER
+                                     if c in shown)
+             + ". main/, copies/, copies_noT3T4/, sets/final_calls.tsv" + (f"; commit {commit}." if commit else "."))
+    notes = textwrap.wrap(notes, 128)
+    W = WIDTH_IN
+    row_h = [r[4] for r in FIG2_ROWS]
+    head, low, notes_h = 0.78, 2.46, 0.14 + 0.122 * len(notes)
+    H = head + sum(row_h) + low + notes_h
+    fig = plt.figure(figsize=(W, H))
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, W)
-    ax.set_ylim(0, Hf)
+    ax.set_ylim(0, H)
     ax.set_axis_off()
 
-    def axes_in(x, y, w, h):
-        return fig.add_axes([x / W, y / Hf, w / W, h / Hf])
+    def title(x, y, letter, text):
+        ax.text(x, y, letter, fontsize=10, fontweight="bold", va="baseline")
+        ax.text(x + 0.17, y, text, fontsize=9, va="baseline")
 
-    # a: the schematic
-    ya = Hf - 0.22
-    ax.text(0.0, ya, "a", fontsize=10, fontweight="bold", va="baseline")
-    ax.text(0.16, ya, "How the label-swap test works", fontsize=9, va="baseline")
-    ax.text(W, ya, "schematic, not data", fontsize=7, color=META, ha="right", va="baseline")
-    ax.plot([0.0, W], [ya - 0.1, ya - 0.1], color=META, lw=0.6)
-    fam = [(1, "L"), (3, "L"), (6, "L"), (4, "R")]       # one family: lost on the holo branch of T3, T5, T8, mono T6
-    yc = Hf - 1.12
-    cw_ = 1.95
-    for k, (x0, head, sw_, txt) in enumerate((
-            (0.02, "1  The real labelling", (),
-             "One gene family, lost (\u00d7) on 3 holocentric and 1 monocentric branch: it passes the rule "
-             "(\u2265 3 holocentric, \u2264 1 monocentric). The score is the number of families that pass."),
-            (2.25, "2  A label swap", (0, 3),
-             "Exchange holocentric and monocentric (\u21c4) in some origins, here T2 and T5: the same losses now fall "
-             "on 2 + 2 branches and the family fails. 2\u2077 = 128 labellings, the real one among them."))):
-        ax.text(x0, yc + 0.62, head, fontsize=8, fontweight="bold", va="bottom")
-        cherries(ax, x0 + 0.02, yc, cw_, swapped=sw_, losses=fam)
-        import textwrap
-        ax.text(x0, yc - 0.2, "\n".join(textwrap.wrap(txt, 39)), fontsize=7, va="top", linespacing=1.25)
-    # 3: what a signature would look like, and what no signature looks like (invented shapes)
-    x3 = 4.48
-    ax.text(x3, yc + 0.62, "3  Score all 128, compare", fontsize=8, fontweight="bold", va="bottom")
-    shape = np.array([1, 3, 7, 13, 19, 21, 18, 13, 8, 4, 2, 1], dtype=float)
-    for j, (lab, rx) in enumerate((("shared signature", 13.2), ("no signature", 5.0))):
-        sa = axes_in(x3 + 0.05 + j * 1.02, yc - 0.02, 0.9, 0.5)
-        sa.bar(np.arange(len(shape)), shape, width=0.9, color=SWAP, lw=0)
-        sa.axvline(rx, color=HOLO, lw=1.6)
-        sa.set_xlim(-0.8, 14.0)
-        sa.set_ylim(0, 27)
-        sa.set_xticks([])
-        sa.set_yticks([])
-        sa.spines["left"].set_visible(False)
-        sa.text(0.5, 1.03, lab, transform=sa.transAxes, ha="center", va="bottom", fontsize=7)
-    ax.text(x3, yc - 0.2, "\n".join(textwrap.wrap(
-        "p = share of the 128 labellings scoring at least as high as the real one. A shared signature puts the real "
-        "labelling above all 127 swaps: p = 1/128 = 0.008, the bar fixed before the counts.", 38)),
-        fontsize=7, va="top", linespacing=1.25)
+    # a: every test against its swaps
+    title(0.03, H - 0.17, "a", "No test beats the label swaps")
+    y = H - 0.37
+    x = 0.08
+    for kind, lab, w in (("dot", "one label swap", 1.02), ("exp", "expected: middle of the swaps", 1.72),
+                         ("real", "real labels", 0.86), ("ring", "all seven origins swapped", 1.5),
+                         ("zone", "beyond every swap", 1.0)):
+        if kind == "dot":
+            ax.plot(x, y, "o", ms=3.0, mfc=DOT, mec="none")
+        elif kind == "exp":
+            ax.plot([x, x], [y - 0.06, y + 0.06], color="black", lw=1.1)
+        elif kind == "real":
+            ax.plot([x, x], [y - 0.07, y + 0.07], color=HOLO, lw=2.2)
+        elif kind == "ring":
+            ax.plot(x, y, "o", ms=4.4, mfc="white", mec="black", mew=0.9)
+        else:
+            ax.add_patch(Rectangle((x - 0.05, y - 0.05), 0.14, 0.1, fc=ZONE, ec="none"))
+            x += 0.06
+        ax.text(x + 0.08, y, lab, fontsize=7, va="center")
+        x += w
+    sx0, sx1 = 2.28, 5.02
+    cols = {"real": 5.38, "expected": 5.86, "p": 6.3}
+    for k, xc in cols.items():
+        ax.text(xc, H - 0.66, k, ha="center", va="center", fontsize=7.5, color=HOLO if k == "real" else "black",
+                fontweight="bold" if k == "real" else "normal", style="italic" if k == "p" else "normal")
+    ytop = H - head
+    step, vstep = 0.036, 0.034
+    for i, (key, label, rule, ticks, h, sub) in enumerate(FIG2_ROWS):
+        v = np.asarray(scores[key])
+        real, swaps, rev = int(v[0]), v[1:], int(v[-1])
+        med = float(np.median(swaps))
+        hi = int(swaps.max())
+        full = hi * 1.15 if hi > 12 else hi + 1.0
+        lo = -0.02 * full if hi > 12 else -0.5
+        base = ytop - h + 0.2
 
-    # b-e: the data
-    yb = Hf - 2.42
-    ax.text(0.0, yb, "b\u2013e", fontsize=10, fontweight="bold", va="baseline")
-    ax.text(0.4, yb, "The real labelling (purple) among the 127 swaps (grey)", fontsize=9, va="baseline")
-    ax.plot([0.0, W], [yb - 0.1, yb - 0.1], color=META, lw=0.6)
-    panels = [
-        ("loss", "b  Families lost", "\u2265 3 holo, \u2264 1 mono branches", "families"),
-        ("gain", "c  Copy gains", "\u2265 3 holo, no sister branch", "families"),
-        ("decrease", "d  Copy decreases", "\u2265 3 holo, no sister branch", "families"),
-        ("complexes", "e  Complexes lost", "origins with a loss", "origins"),
-    ]
-    x_left, gap_x, w_ax, h_ax = 0.42, 0.34, 1.2, 1.1
-    y_ax = yb - 0.55 - h_ax
-    axs = []
-    for i, (key, title, sub, xl) in enumerate(panels):
-        a_ = axes_in(x_left + i * (w_ax + gap_x), y_ax, w_ax, h_ax)
-        null_panel(a_, scores[key], stored[key], title, sub, xl,
-                   expected=stored["complexes|expected"] if key == "complexes" else None)
-        axs.append(a_)
-    axs[0].set_ylabel("labellings", labelpad=2)
-    rate = {k: stored[k] for k in ("loss|all|0.001", "gain|all|0.001|all7", "decrease|all|0.001|all7")}
-    sac = stored.get("complex|SAC|rate")
-    notes = (
-        "e: dashed, the count expected from each branch's own genome-wide loss rate "
-        f"({stored['complexes|expected']:.1f}); the one shugoshin loss counted at T3 was later rejected by the SGO "
-        "gene tree. Rate-adjusted versions, counting a family only where its holocentric losses are unlikely "
-        "(p_family \u2264 0.001) at each branch's own rate: losses p = "
-        f"{fmt_p(rate['loss|all|0.001'])}, copy gains {fmt_p(rate['gain|all|0.001|all7'])}, decreases "
-        f"{fmt_p(rate['decrease|all|0.001|all7'])}, complexes {fmt_p(stored['complexes|rate'])} (closest: the "
-        f"spindle checkpoint, p = {fmt_p(sac)}); none reaches 1/128. Real data: main/genes.tsv and transitions.tsv "
-        "rescored with "
-        "scan_tiers.py, scan_copies.py and scan_sets.py; every real score and p equals tiers.tsv, copy_tiers.tsv and "
-        "complex_tests.tsv" + (f"; commit {commit}." if commit else "."))
-    import textwrap
-    ax.text(0.0, y_ax - 0.42, "\n".join(textwrap.wrap(notes, 118)), fontsize=7, color=META, va="top",
-            linespacing=1.3)
+        def to_x(q, lo=lo, full=full):
+            return sx0 + (sx1 - sx0) * (q - lo) / (full - lo)
+
+        edge = to_x(hi + (0.5 if hi <= 12 else 0.008 * hi))
+        ax.add_patch(Rectangle((edge, base), sx1 - edge, h - 0.24, fc=ZONE, ec="none", zorder=0))
+        pos = stack(swaps, to_x, step, (sx1 - sx0) / (full - lo))
+        ring = max((q for q in pos if q[0] == rev), key=lambda q: q[2])     # all origins swapped: top of its stack
+        for q in pos:
+            if q is not ring:
+                ax.plot(q[1], base + 0.03 + q[2] * vstep, "o", ms=2.3, mfc=DOT, mec="none", zorder=2)
+        ax.plot(ring[1], base + 0.03 + ring[2] * vstep, "o", ms=4.0, mfc="white", mec="black", mew=0.9, zorder=5)
+        ax.plot([sx0, sx1], [base, base], color="black", lw=0.6, zorder=3)
+        for t in ticks:
+            ax.plot([to_x(t)] * 2, [base, base - 0.03], color="black", lw=0.6)
+            ax.text(to_x(t), base - 0.045, str(t), ha="center", va="top", fontsize=7)
+        off = 0.022 if real == med else 0.0        # side by side where the two agree
+        ax.plot([to_x(med) + off] * 2, [base, base + h - 0.3], color="black", lw=1.1, zorder=4)
+        ax.plot([to_x(real) - off] * 2, [base, base + h - 0.3], color=HOLO, lw=2.2, zorder=4, solid_capstyle="butt")
+        if i == 0:
+            ax.text(to_x(real) - 0.05, base + h - 0.3, f"real {real}", ha="right", va="top", fontsize=7.5,
+                    color=HOLO, fontweight="bold")
+            ax.text(to_x(med) + 0.05, base + h - 0.3, f"expected {med:.0f}", ha="left", va="top", fontsize=7.5)
+            ax.text((edge + sx1) / 2, base + h - 0.3, "signal", ha="center", va="top", fontsize=7, color=HOLO)
+        ym = base + (h - 0.24) / 2
+        ind = 0.14 if sub else 0.0
+        ax.text(0.05 + ind, ym + 0.1, label, ha="left", va="center", fontsize=8, color=META if sub else "black")
+        ax.text(0.05 + ind, ym + 0.01, rule, ha="left", va="top", fontsize=7, color=META, linespacing=1.15)
+        for k, s in (("real", str(real)), ("expected", f"{med:.0f}"), ("p", fmt_p(stored[key]))):
+            ax.text(cols[k], ym, s, ha="center", va="center", fontsize=8.5, color=HOLO if k == "real" else "black",
+                    fontweight="bold" if k == "real" else "normal")
+        ytop -= h
+
+    # b: one family, counted at T3 and at T4
+    family = stored["family"]
+    holo_tip = {"Chionographis": True, "Luzula": True, "Carex, Rhynchospora": True}
+    yt = ytop - 0.22
+    title(0.03, yt, "b", "Why fewer copies came closest")
+    yr = {n: yt - 0.42 - k * 0.185 for k, n in enumerate(FIG2_TIPS)}
+    xt = [0.12, 0.3, 0.48, 0.66, 0.84]       # depths: root, rice split, cyperid split, Juncaceae split, tips
+    tip = xt[-1]
+
+    def hl(x_a, x_b, yy, holo=False):
+        ax.plot([x_a, x_b], [yy, yy], color=HOLO if holo else BRANCH, lw=1.6 if holo else 1.0, solid_capstyle="butt")
+
+    def vl(xx, y_a, y_b):
+        ax.plot([xx, xx], [y_a, y_b], color=BRANCH, lw=1.0)
+
+    m_ = (yr["Chionographis"] + yr["Chamaelirium"]) / 2
+    j_ = (yr["Juncus"] + yr["Luzula"]) / 2
+    c_ = (j_ + yr["Carex, Rhynchospora"]) / 2
+    r_ = (yr["rice"] + c_) / 2
+    vl(xt[3], yr["Chionographis"], yr["Chamaelirium"])
+    hl(xt[3], tip, yr["Chionographis"], True)
+    hl(xt[3], tip, yr["Chamaelirium"])
+    hl(xt[0], xt[3], m_)
+    vl(xt[0], m_, r_)
+    hl(xt[0], xt[1], r_)
+    vl(xt[1], yr["rice"], c_)
+    hl(xt[1], tip, yr["rice"])
+    hl(xt[1], xt[2], c_)
+    vl(xt[2], j_, yr["Carex, Rhynchospora"])
+    hl(xt[2], tip, yr["Carex, Rhynchospora"], True)
+    hl(xt[2], xt[3], j_)
+    vl(xt[3], yr["Juncus"], yr["Luzula"])
+    hl(xt[3], tip, yr["Juncus"])
+    hl(xt[3], tip, yr["Luzula"], True)
+    xn, xs = 0.97, 2.14
+    ax.text(xs + 0.07, yt - 0.2, "gene\ncopies", ha="center", va="center", fontsize=7, linespacing=1.05)
+    for n in FIG2_TIPS:
+        holo = holo_tip.get(n, False)
+        ax.plot(tip + 0.03, yr[n], "o", ms=4.2, mfc=HOLO if holo else "white", mec=HOLO if holo else MONO_EDGE,
+                mew=0.9, zorder=3)
+        ax.text(xn, yr[n], n, ha="left", va="center", fontsize=7.5, style="normal" if n == "rice" else "italic")
+        k = family["copies"][n]
+        for q in range(k):
+            ax.add_patch(Rectangle((xs + q * 0.13 - (0.0 if k == 2 else -0.065), yr[n] - 0.045), 0.09, 0.09,
+                                   fc="#3d3d3d", ec="none"))
+    for q, (t, holo_row) in enumerate((("T3", "Luzula"), ("T4", "Carex, Rhynchospora"))):
+        xc = 2.68 + q * 0.38
+        ax.text(xc, yt - 0.2, t, ha="center", va="center", color="white", fontsize=7, fontweight="bold",
+                bbox=dict(boxstyle="round,pad=0.18,rounding_size=0.2", fc=HOLO, ec="none"))
+        ax.plot([xc, xc], [yr["rice"], yr[holo_row]], color=BRANCH, lw=0.9, zorder=1)
+        for n in ("rice", "Juncus"):
+            ax.plot(xc, yr[n], "o", ms=5.2, mfc="white", mec=BRANCH, mew=1.0, zorder=3)
+        ax.plot(xc, yr[holo_row], "o", ms=5.2, mfc=HOLO, mec=HOLO, zorder=3)
+        ax.text(xc, yr["Carex, Rhynchospora"] - 0.15,
+                f"{family['copies'][holo_row]} vs {family['copies']['Juncus']}", ha="center", va="top", fontsize=7)
+    ax.text(0.05, yr["Carex, Rhynchospora"] - 0.15, f"real family {family['name']}", ha="left", va="top", fontsize=7,
+            color=META)
+
+    # c: which side lost a centromere gene, origin by origin
+    rend = fig.canvas.get_renderer()
+    xl, xm, xr = 4.8, 4.96, 5.12          # inner edge of the left boxes, origin labels, inner edge of the right boxes
+    room = {"holo": xl - 3.42, "mono": 6.47 - xr}
+    title(3.42, yt, "c", "Both sides lose centromere genes")
+    ax.text(xl, yt - 0.2, "holocentric side", ha="right", va="center", fontsize=7.5, color=HOLO, fontweight="bold")
+    ax.text(xr, yt - 0.2, "monocentric sister", ha="left", va="center", fontsize=7.5, color=BRANCH, fontweight="bold")
+
+    def width(txt):
+        t = ax.text(0, 0, txt, fontsize=7)
+        w = t.get_window_extent(rend).width / fig.dpi
+        t.remove()
+        return w + 0.09
+
+    def chip(x, yy, txt, side, kind, w=None):
+        w = w or width(txt)
+        col = HOLO if side == "holo" else BRANCH
+        ax.add_patch(FancyBboxPatch((x, yy - 0.06), w, 0.12, boxstyle="round,pad=0,rounding_size=0.025",
+                                    fc={"hit": col, "gap": "white", "both": BOTH}[kind],
+                                    ec=col if kind != "both" else "none", lw=0.8 if kind != "both" else 0,
+                                    ls=(0, (2.2, 1.4)) if kind == "gap" else "-", zorder=3))
+        ax.text(x + w / 2, yy - 0.004, txt, ha="center", va="center", fontsize=7, zorder=4,
+                color={"hit": "white", "gap": col, "both": "#333333"}[kind])
+        return w
+
+    gap_x, line_h, yy = 0.05, 0.155, yt - 0.38
+    for t in losses["origins"]:
+        packed = {}
+        for side in ("holo", "mono"):
+            lines_, used = [[]], 0.0
+            for txt, kind, _cx in losses[side][t]:
+                w = width(txt)
+                if used and used + gap_x + w > room[side]:
+                    lines_.append([])
+                    used = 0.0
+                lines_[-1].append((txt, kind, w))
+                used += w + (gap_x if used else 0.0)
+            packed[side] = lines_
+        nl = max(len(x) for x in packed.values())
+        ax.text(xm, yy - (nl - 1) * line_h / 2, t, ha="center", va="center", fontsize=7.5)
+        for side in ("holo", "mono"):
+            shift = (nl - len(packed[side])) * line_h / 2
+            for q, ln in enumerate(packed[side]):
+                x = xl if side == "holo" else xr
+                for txt, kind, w in ln:
+                    if side == "holo":
+                        x -= w
+                        chip(x, yy - shift - q * line_h, txt, side, kind, w)
+                        x -= gap_x
+                    else:
+                        chip(x, yy - shift - q * line_h, txt, side, kind, w)
+                        x += w + gap_x
+        yy -= (nl - 1) * line_h + 0.165
+    yy -= 0.01
+    ax.plot([3.45, 6.45], [yy + 0.085, yy + 0.085], color="#b0b0b0", lw=0.5)
+    v = scores["complexes_final"]
+    ax.text(xl, yy, f"{int(v[0])} hits", ha="right", va="center", fontsize=8, color=HOLO, fontweight="bold")
+    ax.text(xr, yy, f"{int(v[-1])} hits", ha="left", va="center", fontsize=8, color=BRANCH, fontweight="bold")
+    for x, yk, kind, lab in ((3.5, yy - 0.2, "hit", "a hit"), (4.3, yy - 0.2, "gap", "assembly gap there: not counted"),
+                             (4.3, yy - 0.365, "both", "missing on both sides: no difference")):
+        w = chip(x, yk, "gene", "mono", kind)
+        ax.text(x + w + 0.05, yk, lab, ha="left", va="center", fontsize=7)
+
+    ax.text(0.05, notes_h - 0.08, "\n".join(notes), va="top", ha="left", fontsize=7, color=META, linespacing=1.25)
     fig.savefig(out_png)
     return fig, sw
 
@@ -543,6 +855,7 @@ def fig2(repo, code, out_png, scratch, commit="", sw=None):
 # ---------------------------------------------------------------- Figure 3
 COMPLEX_ORDER = ["CENH3 loading", "CCAN", "KMN", "SAC", "CPC", "shugoshin", "cohesin", "condensin", "spindle"]
 COMPLEX_LABEL = {"SAC": "checkpoint (SAC)", "CPC": "passenger (CPC)"}
+COMPLEX_IN_TEXT = {"SAC": "checkpoint", "CPC": "passenger complex"}     # the same, in Figure 2's note
 COUNTED = ("CENH3", "SYN4")      # units whose present cells print their number of intact copies
 LEFT_OUT = ("TPXL6-short",)     # tested, but left out of Figure 3 (22 Dec); the facts sheet keeps its cells
 DROSERACEAE = ("Dionaea_muscipula", "Drosera_regia", "Drosera_capensis", "Drosera_binata", "Drosera_paradoxa",
@@ -1294,48 +1607,86 @@ def write_facts(repo, out_md, sw, grid, info, commit=""):
     w("- Dionaea's role differs by transition: mono sister at T6, outgroup at T7 (config/gene_scan.csv).")
     w("")
 
-    w("## Figure 2, the label-swap test")
-    w("The test: in every subset of the 7 transitions, swap which branch is called holocentric and which "
-      "monocentric; with the real labelling that makes 2^7 = 128 labellings. Score each the same way. "
-      "p = share of the 128 that score at least as high as the real one. A result needed p = 1/128 (the real "
-      "labelling above all 127 swaps), fixed before the counts. Panel a is a schematic (one invented family).")
-    w(f"- Recomputed with the scan's own functions (scan_tiers.labellings, scan_copies.labellings, "
-      f"scan_sets.complex_scores): {sum(c.startswith('ok') for c in checks)} of {len(checks)} real scores and p equal "
-      "main/tiers.tsv, copies/copy_tiers.tsv, copies_noT3T4/copy_tiers.tsv and sets/complex_tests.tsv")
+    w("## Figure 2, the genome-wide tests")
+    w("Question: are the same gene families hit each time a lineage becomes holocentric? For every subset of the 7 "
+      "origins, swap which branch is called holocentric and which monocentric; with the real labels that makes "
+      "2^7 = 128 labellings, each scored alike. expected = the median of the 127 swaps. p = share of the 128 that "
+      "score at least as high as the real labels. A signal needed p = 1/128 (the real labels above all 127 swaps), "
+      "fixed before the counts.")
+    w(f"- Checked, {sum(c.startswith('ok') for c in checks)} of {len(checks)}: every real score and p equals "
+      "main/tiers.tsv, copies/copy_tiers.tsv, copies_noT3T4/copy_tiers.tsv or sets/complex_tests.tsv, and panel c "
+      "has the same missing genes as Figure 3")
     w("")
-    w("Panels b-e (score = families with the change on >= 3 holocentric and <= 1 monocentric branches; for copy "
-      "number, no change on the sister branch; e: transitions with a gene of a complex lost on the holocentric "
-      "side, summed over the complexes):")
+    w("Panel a (open circle = all origins swapped, i.e. the changes on the monocentric sisters):")
     w("")
-    w("| panel | score | real | swaps median | swaps max | p | source |")
-    w("|---|---|---|---|---|---|---|")
-    for panel, key, name, srcf in (("b", "loss", "families lost", "main/tiers.tsv, candidates"),
-                                   ("c", "gain", "copy-number gains", "copies/copy_tiers.tsv, candidates"),
-                                   ("d", "decrease", "copy-number decreases", "copies/copy_tiers.tsv, candidates"),
-                                   ("e", "complexes", "complex losses", "sets/complex_tests.tsv, p_raw")):
-        v = scores[key]
-        w(f"| {panel} | {name} | {int(v[0])} | {np.median(v[1:]):.0f} | {int(v[1:].max())} | {fmt_p(stored[key])} | "
-          f"{srcf} |")
-    w(f"- e: expected from each branch's own genome-wide loss rate {stored['complexes|expected']:.2f} (dashed line); "
-      "the T3 shugoshin loss in the count was later rejected by the SGO gene tree "
-      "(gene_trees/panel_tree_calls_BUB3_SGO.tsv).")
+    w("| test | counted | labellings | real | expected | range of the swaps | p | all swapped | p of that |")
+    w("|---|---|---|---|---|---|---|---|---|")
+    for key, label, rule, _ticks, _h, _sub in FIG2_ROWS:
+        v = np.asarray(scores[key])
+        s = v[1:]
+        w(f"| {label} | {' '.join(rule.split())} | {len(v)} | {int(v[0])} | {float(np.median(s)):g} | "
+          f"{int(s.min())}-{int(s.max())} | {fmt_p(stored[key])} | {int(v[-1])} | "
+          f"{fmt_p(rank_of(v, len(v) - 1) / len(v))} |")
+    w(f"- Complexes: sets/complex_tests.tsv holds {int(scores['complexes'][0])} (p {fmt_p(stored['complexes'])}), "
+      "because it still counts SGO as lost in Luzula. SGO's gene tree rejected that loss (gene_trees/"
+      "panel_tree_calls_BUB3_SGO.tsv); the figure uses the recount without it.")
     w("")
-    w("Rate-adjusted versions (in the figure's notes): a family counts only where its holocentric losses are unlikely "
-      "at each branch's own genome-wide loss rate (p_family below the threshold):")
+    fam, fewer, shared = stored["family"], stored["fewer|families"], stored["fewer|shared"]
+    both34 = [f for f, o in fewer if "T3" in o and "T4" in o]
+    w(f"Panel b (copies/, gene counts): family {fam['name']}, hit at {', '.join(fam['origins'])}; copies: "
+      + ", ".join(f"{k} {n}" for k, n in fam["copies"].items()) + ".")
+    w(f"- The {len(fewer)} families with fewer copies, per origin: "
+      + ", ".join(f"{t} {sum(t in o for _f, o in fewer)}" for t in ("T2", "T3", "T4", "T5", "T6", "T7", "T8"))
+      + f". At T3 or T4 {sum('T3' in o or 'T4' in o for _f, o in fewer)}, at both {len(both34)}; if T3 and T4 counted "
+      f"once, {sum(len(o) - ('T3' in o and 'T4' in o) >= 3 for _f, o in fewer)} would still reach 3 origins.")
+    w("- T3 and T4 have the same sister (Juncus) and the same outgroup (rice) in the copy scan. In "
+      f"{shared['holo']} of the {len(both34)} families at both, Chionographis and Chamaelirium have a number nearer to "
+      f"the low one of the T3 and T4 holocentrics, in {shared['compared']} nearer to that of Juncus and rice, in "
+      f"{shared['absent']} no copy. From gene counts, not from gene trees.")
+    w("")
+    w("Panel c (sets/final_calls.tsv, SGO in Luzula from its gene tree; a hit = one complex with a gene lost in every "
+      "genome of one side and present on the other):")
+    w("")
+    w("| origin | missing on the holocentric side | missing on the monocentric side |")
+    w("|---|---|---|")
+    word = {"hit": "hit", "gap": "assembly gap, not counted", "both": "missing on both sides"}
+    for t in stored["losses"]["origins"]:
+        w(f"| {t} | " + " | ".join("; ".join(f"{g_} ({c_}: {word[k]})" for g_, k, c_ in stored["losses"][side][t])
+                                   or "none" for side in ("holo", "mono")) + " |")
+    cen = roles.set_index("species_id")["centromere"]
+    load = [u for u in dict.fromkeys(grid["unit"]) if (grid.loc[grid["unit"] == u, "complex"] == "CENH3 loading").all()]
+    for u in load:
+        sub = grid[grid["unit"] == u]
+        gone = sub.loc[sub["state"] != "present", "species"]
+        n_h, n_m = (sum(cen[s] == c for s in gone) for c in ("holocentric", "monocentric"))
+        w(f"- {u} (CENH3 loading): missing in {n_h} of {int((cen == 'holocentric').sum())} holocentric and {n_m} of "
+          f"{int((cen == 'monocentric').sum())} monocentric genomes (the states of Figure 3)")
+    v = np.asarray(scores["complexes_papers"])
+    w("- Calls that an assembly gap leaves open and a paper settles (config/gene_scan_panel_controls.csv): "
+      + "; ".join(f"{u} in {display_name(s)}: {k} ({txt})" for (s, u), (k, txt) in stored["papers"].items())
+      + f". With them the hits are {int(v[0])} and {int(v[-1])}, expected {float(np.median(v[1:])):g}, p "
+      f"{fmt_p(stored['complexes_papers'])}.")
+    w("")
+    w("For the text, not on the figure. Rate-adjusted versions: a family counts only where its holocentric hits are "
+      "unlikely at each branch's own genome-wide rate (p_family below the threshold):")
     w("")
     w("| test | families | threshold | labellings | real | swaps median | swaps max | p |")
     w("|---|---|---|---|---|---|---|---|")
     for key in sorted(k for k in scores if "|" in k):
         v = scores[key]
         parts = key.split("|")
-        run = "" if len(parts) < 4 or parts[3] == "all7" else " (without T3 and T4; not on the figure)"
+        run = "" if len(parts) < 4 or parts[3] == "all7" else " (without T3 and T4)"
         w(f"| {parts[0]}{run} | {parts[1]} | p_family \u2264 {parts[2]} | {len(v)} | {int(v[0])} | "
           f"{np.median(v[1:]):.0f} | {int(v[1:].max())} | {fmt_p(stored[key])} |")
-    w("- The lowest p of any test: copy decreases in families kept by all monocentrics, p = "
-      f"{fmt_p(stored['decrease|conserved_in_mono|0.001|all7'])}; it rests on T3 and T4 "
-      f"(p = {fmt_p(stored['decrease|conserved_in_mono|0.001|noT3T4'])} over the 32 labellings without them).")
+    fams = stored["decrease|families"]
+    low = "decrease|conserved_in_mono|0.001|"
+    w("- The lowest p of any test: fewer copies, rate-adjusted, in families kept by all but at most 1 monocentric "
+      f"genome, p = {fmt_p(stored[low + 'all7'])}. Of its {len(fams)} families "
+      f"{sum('T3' in f or 'T4' in f for f in fams)} change at T3 or T4, {sum('T3' in f and 'T4' in f for f in fams)} at "
+      f"both; without T3 and T4 p = {fmt_p(stored[low + 'noT3T4'])} over 32 labellings.")
     w("")
-    w("Complexes one by one (sets/complex_tests.tsv; holocentric-side losses):")
+    w("Complexes one by one, as stored (sets/complex_tests.tsv; holocentric-side losses; expected from each branch's "
+      f"own genome-wide loss rate, {stored['complexes|expected']:.2f} in all):")
     w("")
     w("| complex | genes | observed | expected | lost at | p (swaps) | p (rate-adjusted) |")
     w("|---|---|---|---|---|---|---|")
