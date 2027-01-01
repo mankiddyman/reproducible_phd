@@ -1,0 +1,23 @@
+species_id,unit,share_left,source
+Cuscuta_epithymum,KNL1,0.71,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,ZWINT1,0.75,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,MAD1,0.77,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,INCENP,0.85,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,CENP-C,0.88,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,CENP-S,0.90,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,DSN1,0.92,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,SPC25,0.95,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,CENH3,0.96,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,Borealin,0.97,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,BUB3.3,0.98,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,CENP-O,0.99,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,NASP,0.99,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,NNF1,0.99,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,Aurora,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,BUB3.1/2,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,CENP-X,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,MIS12,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,NDC80,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,NSL1,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,NUF2,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1
+Cuscuta_epithymum,SPC24,1.00,Neumann 2023 PNAS 10.1073/pnas.2300877120 Dataset S1

@@ -1,53 +1,62 @@
 #!/usr/bin/env python3
-"""tac_figures.py -- the four gene-scan figures of the January 2027 TAC report, drawn from the scan's own result tables.
+"""tac_figures.py -- the gene-scan figures of the January 2027 TAC report, drawn from the scan's own result tables.
 
 Plan "Four TAC report figures: design, null result, lineage grid, Droseraceae" (approved 2026-12-21), redrawn on
-2026-12-22 after review, Figure 2 again on 2027-01-01. Draws only: every number on a figure is read from a result
-table of the plan "Branch-level loss scan over seven origins, verified on genomes" or recomputed with that scan's own
-functions (scan_tiers.py, scan_copies.py, scan_sets.py), whose scores and p-values are checked against the tables
-before anything is drawn.
+2026-12-22 after review; Figures 2 and 3 again on 2027-01-01, with Figure S. Draws only: every number on a figure is
+read from a result table of the plan "Branch-level loss scan over seven origins, verified on genomes" or recomputed
+with that scan's own functions (scan_tiers.py, scan_copies.py, scan_sets.py), whose scores and p-values are checked
+against the tables before anything is drawn.
 
   Figure 1  fig1_design.png        seven origins of holocentricity (T2-T8) on the declared tree of the 21 genomes
   Figure 2  fig2_no_signature.png  a: five genome-wide tests, the score with the real labels among those with swapped
                                    labels (one dot each), on the counts that the text gives; b: a family that
                                    counts as 'fewer copies' at T3 and T4 because both are compared with Juncus and
                                    rice; c: per origin, the centromere genes missing on either side
-  Figure 3  fig3_lineages.png      the panel genes in the 21 genomes under the declared tree (TPXL6-short left out,
-                                   22 Dec): present, fragment or absent, N where an assembly gap sits at the place
+  Figure 3  fig3_lineages.png      47 centromere genes in the 21 genomes beside the declared tree, by complex: the
+                                   genes of the text as large coloured dots (CENH3, KNL2, the checkpoint, Survivin-
+                                   like, SYN4), the others as ticks; every loss as a coloured tick on its branch
+  Figure S  figS_profile_check.png a: what became of the genes that the protein search did not find; b: the search
+                                   against the published calls; c: shortened C. epithymum genes against the
+                                   published proteins
   Figure 4  fig4_droseraceae.png   a: KNL2, profile hits and the blocks syntenic to Nepenthes' two KNL2 places, their
                                    kept neighbours and KNL2's empty place (N where a gap); b: SYN4, the 20 genes
                                    either side of every copy, joined by GENESPACE orthogroup, its two loci coloured
+
+One rule, panel_calls(), says for every gene and genome whether it is present, missing or unclear; Figures 2c, 3 and S
+use it.
 
 Inputs, relative to --repo (the repository, or an unpacked bundle with the same layout), A = results/comparative/
 gene_scan/analysis:
   Figure 1  config/gene_scan_species_tree.txt, config/gene_scan.csv, config/species.csv
   Figure 2  config/gene_scan_analysis.yaml; A/main/genes.tsv, transitions.tsv, tiers.tsv; A/copies*/copy_tiers.tsv;
-            A/sets/final_calls.tsv, complex_tests.tsv; A/panel/calls.tsv; A/gene_trees/panel_tree_calls_BUB3_SGO.tsv
-            (SGO in Luzula); config/gene_scan_panel_controls.csv (the papers' calls, facts sheet only). The scores
-            of all 128 labellings are recomputed by importing scan_tiers.py and scan_sets.py and running
-            scan_copies.py (its own outputs go to <out>/fig2_work). The script stops if a real score or p differs
-            from the stored tables, or if panel c and Figure 3 disagree on a missing gene.
-  Figure 3  A/sets/final_calls.tsv (the calls of 18 Dec); A/profile/KNL2/verdict.tsv (KNL2 in the six Droseraceae);
-            A/gene_trees/panel_tree_calls_BUB3_SGO.tsv (SGO in Luzula); A/panel/calls.tsv (CENH3 copies);
-            A/gene_trees/panel_SYN/labels.tsv, panel_tree_KLE.txt and A/panel/members.tsv (SYN4 copies);
-            A/panel/controls_check.tsv (the published calls, facts sheet only)
+            A/sets/final_calls.tsv, complex_tests.tsv; A/panel/calls.tsv; the calls as Figure 3. The scores of all 128
+            labellings are recomputed by importing scan_tiers.py and scan_sets.py and running scan_copies.py (its own
+            outputs go to <out>/fig2_work). The script stops if a real score or p differs from the stored tables.
+  Figure 3  A/sets/final_calls.tsv (the protein search and the synteny of every absent or broken gene, 18 Dec);
+            A/panel/calls.tsv, gate.tsv; A/profile/KNL2/loci.tsv, verdict.tsv, species.txt; A/gene_trees/
+            panel_tree_calls_BUB3_SGO.tsv (SGO in Luzula); A/gene_trees/panel_SYN/labels.tsv, panel_SYN.treefile,
+            panel_tree_KLE.txt and A/panel/members.tsv (SYN4 copies); config/gene_scan_panel_controls.csv (the
+            papers' calls) and gene_scan_protein_evidence.csv (KNL1 shown by antibody, Oliveira 2024)
+  Figure S  as Figure 3, with A/panel/controls_check.tsv and config/gene_scan_published_lengths.csv
   Figure 4  A/profile/KNL2/loci.tsv; A/synteny_knl2/slots.json; A/synteny_syn4/slots.json; A/riparian/genes.tsv.gz,
             blocks.tsv, syn4_genes.tsv (written by tac_riparian_data.py from the gene scan's GENESPACE run);
             SYN4 copies as Figure 3
   Each figure names its files at its foot; tac_facts.md lists every number on the figures with its file.
 
-Colours: holocentric purple, monocentric grey; SYN4's two loci blue and red; green and orange are kept for the A/B
-subgenomes of the phasing chapter and appear in none of these figures.
+Colours: holocentric purple, monocentric grey. Figure 3: KNL2 crimson, the checkpoint yellow, SYN4 blue. Figure 4:
+SYN4's two loci blue and red. Green and orange are kept for the A/B subgenomes of the phasing chapter.
 
-usage: python3 tac_figures.py --repo DIR --out DIR [--figs 1,2,3,4] [--commit TEXT] [--code DIR]
+usage: python3 tac_figures.py --repo DIR --out DIR [--figs 1,2,3,4,S] [--commit TEXT] [--code DIR]
   --code  the repository whose scan scripts Figure 2 imports (default --repo)
 Writes fig1_design.png, fig2_no_signature.png (+ fig2_swap_scores.tsv), fig3_lineages.png (+ fig3_cells.tsv),
-fig4_droseraceae.png (+ fig4_syn4_loci.tsv) and, with figures 2-4, tac_facts.md. numpy, pandas, matplotlib, pyyaml.
+figS_profile_check.png, fig4_droseraceae.png (+ fig4_syn4_loci.tsv) and, with figures 2-4 and S, tac_facts.md. numpy,
+pandas, matplotlib, pyyaml.
 """
 import argparse
 import json
 import os
 import re
+import textwrap
 
 import matplotlib
 matplotlib.use("Agg")
@@ -243,9 +252,160 @@ def fig1(repo, out_png, commit=""):
     return fig
 
 
+# ---------------------------------------------------------------- the calls: one rule for Figures 2c, 3 and S
+COMPLEX_ORDER = ["CENH3 loading", "CCAN", "KMN", "SAC", "CPC", "shugoshin", "cohesin", "condensin", "spindle"]
+COMPLEX_IN_TEXT = {"SAC": "checkpoint", "CPC": "passenger complex"}     # the same, in Figure 2's note
+LEFT_OUT = ("TPXL6-short",)     # tested, but left out of Figure 3 (22 Dec); the facts sheet keeps its cells
+DROSERACEAE = ("Dionaea_muscipula", "Drosera_regia", "Drosera_capensis", "Drosera_binata", "Drosera_paradoxa",
+               "Drosera_scorpioides")
+AN = "results/comparative/gene_scan/analysis"
+FORM = {"intact": "whole", "truncated": "shortened", "chimeric N-terminus": "new start"}
+
+
+def panel_calls(repo):
+    """Every genome x panel gene -> present, missing or unclear.
+      present   the protein search found it, or its place between its neighbours holds it, or a gene tree, a published
+                protein or an antibody signal shows it. form: whole; shortened (50-90% of the relatives' protein); new
+                start (the N-terminus comes from another gene)
+      missing   no copy, or only a dead fragment, and a second, independent method agrees: its place between its
+                neighbours is empty and free of gaps, or the paper on that species reports the loss, or (KNL2) the
+                family profile hits no sequence of the genome
+      unclear   the rest: nothing found but an assembly gap at its place, or the gene is there with a frameshift or a
+                stop codon in it (3 of 117 published proteins look so in their own species' assembly: no sign of loss)
+    A published protein counts only if the paper tested the same gene: config/gene_scan_panel_controls.csv says 'not
+    tested' where it did not (MPS1: the papers' protein is MULTIPOLAR SPINDLE 1, AT5G57880, the panel's the checkpoint
+    kinase AT1G77720). The rule was made on 1 January 2027, after the results were known; it replaces the calls of 18
+    December (sets/final_calls.tsv: lost, unknown, present).
+    gap: an assembly gap or a sequence end at the gene's place. copies: intact CENH3 copies (search) and SYN4 copies
+    (kleisin tree). -> (DataFrame species, unit, complex, state, form, gap, copies, step, why; syn4; median length)"""
+    def p(*x):
+        return os.path.join(repo, AN, *x)
+
+    def cite(text):
+        return " ".join(str(text).split()[:2])
+
+    fc = pd.read_csv(p("sets", "final_calls.tsv"), sep="\t").fillna("")
+    pc = pd.read_csv(p("panel", "calls.tsv"), sep="\t").fillna("").set_index(["species", "unit"])
+    tc = pd.read_csv(p("gene_trees", "panel_tree_calls_BUB3_SGO.tsv"), sep="\t")
+    lo = pd.read_csv(p("profile", "KNL2", "loci.tsv"), sep="\t")
+    vd = pd.read_csv(p("profile", "KNL2", "verdict.tsv"), sep="\t").set_index("species")
+    searched = {x.strip() for x in open(p("profile", "KNL2", "species.txt")) if x.strip()}
+    pub = pd.read_csv(os.path.join(repo, "config", "gene_scan_panel_controls.csv")).fillna("")
+    ev = pd.read_csv(os.path.join(repo, "config", "gene_scan_protein_evidence.csv"))
+    hits = set(lo.loc[lo["profile"] == "all", "species"])
+    rejected = {(s, r["gene"]) for _, r in tc[tc["verdict"] == "loss rejected"].iterrows()
+                for s in str(r["holo_species"]).split(",")}
+    published = {(r["species"], r["unit"]): (r["expected"], cite(r["source"])) for _, r in pub.iterrows()
+                 if r["expected"] != "not tested"}
+    untested = {(r["species"], r["unit"]) for _, r in pub.iterrows() if r["expected"] == "not tested"}
+    seen = {(r["species_id"], r["unit"]): (r["evidence"], cite(r["source"])) for _, r in ev.iterrows()
+            if r["state"] == "present"}
+    syn4, med = syn4_copies(repo)
+    rows = []
+    for _, r in fc.iterrows():
+        k, call, syn = (r["species"], r["unit"]), r["panel_call"], r["synteny"]
+        gap = syn == "gap or sequence end"
+        note = pc.loc[k, "note"]
+        form = FORM.get(call, "")
+        pb = published.get(k)
+        pub_id = " ".join(str(r["published"]).split(",")[0].split()[:5])
+        if k in rejected:
+            st, step, why = "present", "gene tree", "its gene tree rejects the loss"
+        elif k[1] == "KNL2" and k[0] in searched and k[0] not in hits:
+            gap = vd.loc[k[0], "synteny"] == "gap or sequence end" if k[0] in DROSERACEAE else gap
+            st, step, why = "missing", "profile", ("no locus in the search, and the KNL2 profile hits no sequence of "
+                                                   "the genome" + (f"; {pb[1]}: {pb[0]}" if pb else ""))
+        elif call in FORM:
+            st, step, why = "present", "protein search", call + (f" ({note})" if call != "intact" else "")
+        elif syn == "gene in its slot":
+            st, step, why = "present", "synteny", "found between its neighbours"
+        elif r["final"] == "present" and k not in untested:
+            st, step, why = "present", "published", f"the published protein lies whole in our assembly ({pub_id})"
+        elif k in seen:
+            st, step, why = "present", "published", f"{seen[k][0]} ({seen[k][1]}); in our assembly {note or call}"
+        elif pb and pb[0] not in ("absent", "remnant"):
+            st, step, why = "present", "published", f"{pb[1]}: {pb[0]}; our assembly has a gap there ({note or call})"
+            form = FORM.get(pb[0], "")
+        elif pb:
+            st, step, why = "missing", "published", f"{pb[1]}: {pb[0]}; ours: {syn}" + (f" ({note})" if note else "")
+        elif call == "absent" and syn == "slot empty":
+            st, step, why = "missing", "synteny", "nothing found, and its place is empty and free of gaps"
+        else:
+            st, step, why = "unclear", "", (note or "nothing found") + (f"; {syn}" if syn else "")
+        rows.append(dict(species=k[0], unit=k[1], complex=r["complex"], state=st,
+                         form=(form or "whole") if st == "present" else "", gap=bool(gap and st != "present"),
+                         copies=None, step=step, why=why, called_18dec=r["final"]))
+    g = pd.DataFrame(rows).set_index(["species", "unit"])
+    if g.index.duplicated().any():
+        raise SystemExit("final_calls.tsv has a genome x gene twice")
+    for s in g.index.get_level_values(0).unique():
+        if g.loc[(s, "CENH3"), "state"] == "present":
+            # copies in the scan's input; a gene found only in its synteny slot (unannotated) is one copy
+            g.loc[(s, "CENH3"), "copies"] = max(int(pc.loc[(s, "CENH3"), "copies_input"] or 0), 1)
+        g.loc[(s, "SYN4"), "copies"] = syn4[s][0]
+    missing = set(g["complex"]) - set(COMPLEX_ORDER)
+    if missing:
+        raise SystemExit(f"complexes without a place in COMPLEX_ORDER: {sorted(missing)}")
+    return g.reset_index(), syn4, med
+
+
+def syn4_copies(repo):
+    """Intact SYN4 copies and fragments per genome: the members inside SYN4's clade of the kleisin tree
+    (gene_trees/panel_SYN/labels.tsv, less those panel_tree_KLE.txt places outside the clade), their protein lengths
+    (panel/members.tsv); models next to each other on one sequence are one gene split by the annotation (summed);
+    a copy is intact at >= 50% of the median length, else a fragment. -> {species: (intact, fragments, lengths)}"""
+    lab = pd.read_csv(os.path.join(repo, AN, "gene_trees", "panel_SYN", "labels.tsv"), sep="\t")
+    lab = lab[(lab["unit"] == "SYN4") & (lab["role"] == "member")]
+    mem = pd.read_csv(os.path.join(repo, AN, "panel", "members.tsv"), sep="\t")
+    mem = mem[mem["unit"] == "SYN4"][["species", "gene", "length"]]
+    outside = set()
+    for line in open(os.path.join(repo, AN, "gene_trees", "panel_tree_KLE.txt")):
+        m = re.match(r"\s+(\S+) (\S+) \S+ \(SYN4, family \S+\): outside", line)
+        if m:
+            outside.add((m.group(1), m.group(2)))
+    df = lab.merge(mem, on=["species", "gene"], how="left")
+    df = df[[(s, g) not in outside for s, g in zip(df["species"], df["gene"])]]
+    if df["length"].isna().any():
+        raise SystemExit(f"Figure 3: SYN4 members without a length: {df[df['length'].isna()]['gene'].tolist()}")
+
+    def place(g):  # chr2_dom-g1366 -> ("chr2_dom", 1366); g15504_rnasupp -> ("", 15504)
+        m = re.match(r"(?:(.+)-)?g(\d+)", g)
+        return (m.group(1) or "", int(m.group(2))) if m else (g, -10)
+
+    med = float(df["length"].median())
+    out = {}
+    for sp, d in df.groupby("species"):
+        d = d.assign(seq=[place(g)[0] for g in d["gene"]], num=[place(g)[1] for g in d["gene"]])
+        d = d.sort_values(["seq", "num"])
+        runs, prev = [], None
+        for _, r in d.iterrows():       # runs of models next to each other on one sequence
+            if prev is not None and r["seq"] and r["seq"] == prev["seq"] and r["num"] == prev["num"] + 1:
+                runs[-1].append((int(r["length"]), r["gene"]))
+            else:
+                runs.append([(int(r["length"]), r["gene"])])
+            prev = r
+        genes = []
+        for run in runs:
+            total = sum(L for L, _ in run)
+            # one gene split by the annotation: some pieces are partial and together they make one protein's length;
+            # neighbours that are each whole (a tandem pair, as in Ipomoea) stay apart
+            if len(run) > 1 and any(L < 0.5 * med for L, _ in run) and total <= 1.5 * med:
+                genes.append((total, [x for _, x in run]))
+            else:
+                genes += [(L, [x]) for L, x in run]
+        out[sp] = genes
+    res = {}
+    for sp, gl in out.items():
+        intact = [L for L, _ in gl if L >= 0.5 * med]
+        frag = [L for L, _ in gl if L < 0.5 * med]
+        res[sp] = (len(intact), len(frag), sorted(intact, reverse=True) + sorted(frag, reverse=True), gl)
+    return res, med
+
+
 # ---------------------------------------------------------------- Figure 2
 SCRIPTS = os.path.join("workflow", "scripts", "comparative")
 DOT = "#a9a9a9"         # one label swap
+BAND = "#f3ebf6"        # holocentric rows (Figures 3 and 4)
 ZONE = "#efe4f3"        # beyond every swap: where a signal would lie
 BOTH = "#dcdcdc"        # a gene missing on both sides of an origin
 FIG2_ROWS = [   # key in the scores, label, rule, axis ticks, height in inches, indented
@@ -289,31 +449,6 @@ class InDir:
         os.chdir(self.old)
 
 
-def centromere_calls(repo):
-    """(genome, panel gene) -> present, lost or unknown (an assembly gap at its place): sets/final_calls.tsv, with the
-    losses that a gene tree rejected set to present (SGO in Luzula), as in Figure 3"""
-    fc = pd.read_csv(os.path.join(repo, AN, "sets", "final_calls.tsv"), sep="\t")
-    tc = pd.read_csv(os.path.join(repo, AN, "gene_trees", "panel_tree_calls_BUB3_SGO.tsv"), sep="\t")
-    calls = {(r["species"], r["unit"]): r["final"] for _, r in fc.iterrows()}
-    for _, r in tc[tc["verdict"] == "loss rejected"].iterrows():
-        for sp in str(r["holo_species"]).split(","):
-            calls[(sp, r["gene"])] = "present"
-    return calls
-
-
-def calls_from_papers(repo, calls):
-    """The calls that an assembly gap leaves unknown and a paper settles (config/gene_scan_panel_controls.csv)
-    -> {(genome, gene): (lost or present, what the paper reports)}"""
-    pub = pd.read_csv(os.path.join(repo, "config", "gene_scan_panel_controls.csv"))
-    out = {}
-    for _, r in pub.iterrows():
-        k, e = (r["species"], r["unit"]), str(r["expected"])
-        if calls.get(k) == "unknown" and e != "not tested":
-            out[k] = ("lost" if e in ("absent", "remnant") else "present",
-                      f"{e}, {' '.join(str(r['source']).split()[:2])}")
-    return out
-
-
 def short_names(units):
     """BMF1, BMF2, BMF3, MAD2 -> BMF1\u20133, MAD2"""
     out, i = [], 0
@@ -332,11 +467,12 @@ def short_names(units):
 
 def one_sided_losses(calls, cx_units, T, H, S, leave_out=()):
     """Panel c: per origin and side, the centromere genes with no copy in any genome of that side.
-      hit   the other side has the gene, and it is lost in every genome of this side; one entry per complex
-      gap   the other side has the gene; at least one genome here has an assembly gap at its place: not counted
-      both  no genome of either side has it: no difference between the sides
+      hit      the other side has the gene, and it is missing in every genome of this side; one entry per complex
+      unclear  the other side has the gene; here at least one genome is unclear (an assembly gap, or a broken reading
+               frame): not counted
+      both     no genome of either side has it: no difference between the sides
     -> dict(origins, holo {t: [(genes, kind, complex)]}, mono {...})"""
-    kinds = ("hit", "gap", "both")
+    kinds = ("hit", "unclear", "both")
     out = dict(origins=list(T), holo={}, mono={})
     for i, t in enumerate(T):
         got = {"holo": [], "mono": []}
@@ -352,9 +488,9 @@ def one_sided_losses(calls, cx_units, T, H, S, leave_out=()):
                     bag[("holo", "both")].append(u)
                     bag[("mono", "both")].append(u)
                 elif mh:
-                    bag[("holo", "hit" if all(x == "lost" for x in h) else "gap")].append(u)
+                    bag[("holo", "hit" if all(x == "lost" for x in h) else "unclear")].append(u)
                 elif mm:
-                    bag[("mono", "hit" if all(x == "lost" for x in m) else "gap")].append(u)
+                    bag[("mono", "hit" if all(x == "lost" for x in m) else "unclear")].append(u)
             for (side, kind), us in bag.items():
                 if us:
                     got[side].append((short_names(us), kind, cx))
@@ -403,13 +539,12 @@ def swap_values(repo, code, scratch):
                                     (scan_copies.labellings, C); *_noT3T4: the five other origins, 32 labellings
       complexes                     complex x origin pairs with a gene lost on the holo side (scan_sets.
                                     complex_scores, K), from the calls as stored
-      complexes_final               the same from centromere_calls(), i.e. with SGO present in Luzula: Figure 2
-      complexes_papers              the same with the calls that a paper settles added (facts sheet only)
+      complexes_final               the same from panel_calls(), the calls of Figure 3: Figure 2
       loss|set|alpha, <dir>|set|alpha|run   the rate-adjusted genome-wide counts (G), runs all7 and noT3T4
     stored holds the p of each, and
       decrease|families             the origins of each family behind decrease|conserved_in_mono|0.001|all7
       fewer|families, fewer|shared  (family, origins) behind `decrease`, and shared_comparison() of those at T3 and T4
-      family, losses, papers        panel b's example, panel c, and calls_from_papers()
+      family, losses                panel b's example and panel c
     -> (scores: dict key -> array of 128 or 32; stored; checks: list of str)"""
     import collections
     import contextlib
@@ -536,23 +671,17 @@ def swap_values(repo, code, scratch):
     checks.append(f"ok  complexes, rate-adjusted: p {pa:.4f} (stored {float(allc['p_rate_adjusted']):.4f})")
     stored["complexes|expected"] = float(EX[0].sum())
 
-    calls = centromere_calls(repo)
-    stored["papers"] = calls_from_papers(repo, calls)
+    word = {"present": "present", "missing": "lost", "unclear": "unknown"}      # in scan_sets.py's words
+    calls = {(r["species"], r["unit"]): word[r["state"]] for _, r in panel_calls(repo)[0].iterrows()}
     keep_score("complexes_final", complex_run(calls)[4].sum(1))
-    keep_score("complexes_papers", complex_run({**calls, **{k: v[0] for k, v in stored["papers"].items()}})[4].sum(1))
     losses = one_sided_losses(calls, cx_units, T, d["H"], d["S"], LEFT_OUT)
     hits = [sum(k == "hit" for t in T for _g, k, _c in losses[side][t]) for side in ("holo", "mono")]
     want = [int(scores["complexes_final"][0]), int(scores["complexes_final"][-1])]
     if hits != want:
         raise SystemExit(f"Figure 2c: {hits} hits drawn (holocentric, monocentric side), the test counts {want}")
     stored["losses"] = losses
-    f3 = {(r["species"], r["unit"]): r["state"] for _, r in profile_states(repo)[0].iterrows()}
-    for i, t in enumerate(T):
-        for sp in (d["H"][i], d["S"][i]):
-            for u in {u for us in cx_units.values() for u in us}:
-                if all(calls[(x, u)] != "present" for x in sp) != all(f3[(x, u)] != "present" for x in sp):
-                    raise SystemExit(f"Figure 2c and Figure 3 disagree on {u} at {t} in {sorted(sp)}")
-    checks.append("ok  panel c: at every origin the genes missing on each side are those that Figure 3 draws missing")
+    checks.append(f"ok  panel c: {hits[0]} and {hits[1]} hits drawn, as the complexes test counts them for the real "
+                  "and the all-swapped labels")
     return scores, stored, checks
 
 
@@ -625,7 +754,6 @@ def fig2(repo, code, out_png, scratch, commit="", sw=None):
     one swap), on the counts that the text gives; b: why 'fewer copies' came closest: one family that counts at T3 and
     at T4 because both are compared with Juncus and rice; c: per origin, the centromere genes missing on the
     holocentric side and on the monocentric side."""
-    import textwrap
     import numpy as np
     from matplotlib.patches import FancyBboxPatch, Rectangle
     if sw is None:
@@ -642,11 +770,12 @@ def fig2(repo, code, out_png, scratch, commit="", sw=None):
              "outgroup, relative to each genome\u2019s usual number. Filled circle: holocentric. c: one filled box = one "
              "complex: " + ", ".join(f"{COMPLEX_IN_TEXT.get(c, c)} ({', '.join(shown[c])})" for c in COMPLEX_ORDER
                                      if c in shown)
-             + ". main/, copies/, copies_noT3T4/, sets/final_calls.tsv" + (f"; commit {commit}." if commit else "."))
+             + "; calls as in Figure 3. main/, copies/, copies_noT3T4/, sets/"
+             + (f"; commit {commit}." if commit else "."))
     notes = textwrap.wrap(notes, 128)
     W = WIDTH_IN
     row_h = [r[4] for r in FIG2_ROWS]
-    head, low, notes_h = 0.78, 2.46, 0.14 + 0.122 * len(notes)
+    head, low, notes_h = 0.78, 2.66, 0.14 + 0.122 * len(notes)
     H = head + sum(row_h) + low + notes_h
     fig = plt.figure(figsize=(W, H))
     ax = fig.add_axes([0, 0, 1, 1])
@@ -802,11 +931,11 @@ def fig2(repo, code, out_png, scratch, commit="", sw=None):
         w = w or width(txt)
         col = HOLO if side == "holo" else BRANCH
         ax.add_patch(FancyBboxPatch((x, yy - 0.06), w, 0.12, boxstyle="round,pad=0,rounding_size=0.025",
-                                    fc={"hit": col, "gap": "white", "both": BOTH}[kind],
+                                    fc={"hit": col, "unclear": "white", "both": BOTH}[kind],
                                     ec=col if kind != "both" else "none", lw=0.8 if kind != "both" else 0,
-                                    ls=(0, (2.2, 1.4)) if kind == "gap" else "-", zorder=3))
+                                    ls=(0, (2.2, 1.4)) if kind == "unclear" else "-", zorder=3))
         ax.text(x + w / 2, yy - 0.004, txt, ha="center", va="center", fontsize=7, zorder=4,
-                color={"hit": "white", "gap": col, "both": "#333333"}[kind])
+                color={"hit": "white", "unclear": col, "both": "#333333"}[kind])
         return w
 
     gap_x, line_h, yy = 0.05, 0.155, yt - 0.38
@@ -842,7 +971,7 @@ def fig2(repo, code, out_png, scratch, commit="", sw=None):
     v = scores["complexes_final"]
     ax.text(xl, yy, f"{int(v[0])} hits", ha="right", va="center", fontsize=8, color=HOLO, fontweight="bold")
     ax.text(xr, yy, f"{int(v[-1])} hits", ha="left", va="center", fontsize=8, color=BRANCH, fontweight="bold")
-    for x, yk, kind, lab in ((3.5, yy - 0.2, "hit", "a hit"), (4.3, yy - 0.2, "gap", "assembly gap there: not counted"),
+    for x, yk, kind, lab in ((3.5, yy - 0.2, "hit", "a hit"), (4.3, yy - 0.2, "unclear", "unclear: not counted"),
                              (4.3, yy - 0.365, "both", "missing on both sides: no difference")):
         w = chip(x, yk, "gene", "mono", kind)
         ax.text(x + w + 0.05, yk, lab, ha="left", va="center", fontsize=7)
@@ -853,287 +982,474 @@ def fig2(repo, code, out_png, scratch, commit="", sw=None):
 
 
 # ---------------------------------------------------------------- Figure 3
-COMPLEX_ORDER = ["CENH3 loading", "CCAN", "KMN", "SAC", "CPC", "shugoshin", "cohesin", "condensin", "spindle"]
-COMPLEX_LABEL = {"SAC": "checkpoint (SAC)", "CPC": "passenger (CPC)"}
-COMPLEX_IN_TEXT = {"SAC": "checkpoint", "CPC": "passenger complex"}     # the same, in Figure 2's note
-COUNTED = ("CENH3", "SYN4")      # units whose present cells print their number of intact copies
-LEFT_OUT = ("TPXL6-short",)     # tested, but left out of Figure 3 (22 Dec); the facts sheet keeps its cells
-DROSERACEAE = ("Dionaea_muscipula", "Drosera_regia", "Drosera_capensis", "Drosera_binata", "Drosera_paradoxa",
-               "Drosera_scorpioides")
-AN = "results/comparative/gene_scan/analysis"
-PRES, FRAG, BAND = "#46627f", "#b3c2d1", "#f3ebf6"   # present, fragment, holocentric band
+KNL2_C, SAC_C, SAC_E, SYN4_C, LOSS_C = "#c9184a", "#ecc81a", "#8a6d00", "#2166ac", "#4d4d4d"
+FOCUS = ("CENH3", "KNL2", "BUB3.3", "BMF1", "BMF2", "BMF3", "MAD2", "MPS1", "Survivin-like", "SYN4")   # drawn large
+COPY_DX, TWIN_DX = 0.108, 0.052     # separate copies; twins, drawn overlapping
+WIDE = {"CENH3": 0.335, "KNL2": 0.37, "SYN4": 0.4}
 
 
-def syn4_copies(repo):
-    """Intact SYN4 copies and fragments per genome: the members inside SYN4's clade of the kleisin tree
-    (gene_trees/panel_SYN/labels.tsv, less those panel_tree_KLE.txt places outside the clade), their protein lengths
-    (panel/members.tsv); models next to each other on one sequence are one gene split by the annotation (summed);
-    a copy is intact at >= 50% of the median length, else a fragment. -> {species: (intact, fragments, lengths)}"""
-    lab = pd.read_csv(os.path.join(repo, AN, "gene_trees", "panel_SYN", "labels.tsv"), sep="\t")
-    lab = lab[(lab["unit"] == "SYN4") & (lab["role"] == "member")]
-    mem = pd.read_csv(os.path.join(repo, AN, "panel", "members.tsv"), sep="\t")
-    mem = mem[mem["unit"] == "SYN4"][["species", "gene", "length"]]
-    outside = set()
-    for line in open(os.path.join(repo, AN, "gene_trees", "panel_tree_KLE.txt")):
-        m = re.match(r"\s+(\S+) (\S+) \S+ \(SYN4, family \S+\): outside", line)
-        if m:
-            outside.add((m.group(1), m.group(2)))
-    df = lab.merge(mem, on=["species", "gene"], how="left")
-    df = df[[(s, g) not in outside for s, g in zip(df["species"], df["gene"])]]
-    if df["length"].isna().any():
-        raise SystemExit(f"Figure 3: SYN4 members without a length: {df[df['length'].isna()]['gene'].tolist()}")
+def colour_of(u, cx):
+    """(fill, edge) of a focus gene"""
+    if u == "KNL2":
+        return KNL2_C, KNL2_C
+    if u == "SYN4":
+        return SYN4_C, SYN4_C
+    if cx == "SAC":
+        return SAC_C, SAC_E
+    return LOSS_C, LOSS_C
 
-    def place(g):  # chr2_dom-g1366 -> ("chr2_dom", 1366); g15504_rnasupp -> ("", 15504)
-        m = re.match(r"(?:(.+)-)?g(\d+)", g)
-        return (m.group(1) or "", int(m.group(2))) if m else (g, -10)
 
-    med = float(df["length"].median())
+def knl2_kinds(repo, tree):
+    """Which KNL2 copies a genome has: alpha and beta (eudicots) by the better-covered of the two profile models at
+    each KNL2 locus; gamma and delta in rice (the grasses' own duplication); one undivided copy in the other monocots
+    (Zuo 2022). -> {genome: tuple of labels}; the labels of a lost KNL2 are those its lineage had"""
+    lo = pd.read_csv(os.path.join(repo, AN, "profile", "KNL2", "loci.tsv"), sep="\t")
+    lo = lo[lo["profile"] == "all"]
+    monocots = set(tips_of(tree[0]))
     out = {}
-    for sp, d in df.groupby("species"):
-        d = d.assign(seq=[place(g)[0] for g in d["gene"]], num=[place(g)[1] for g in d["gene"]])
-        d = d.sort_values(["seq", "num"])
-        runs, prev = [], None
-        for _, r in d.iterrows():       # runs of models next to each other on one sequence
-            if prev is not None and r["seq"] and r["seq"] == prev["seq"] and r["num"] == prev["num"] + 1:
-                runs[-1].append((int(r["length"]), r["gene"]))
-            else:
-                runs.append([(int(r["length"]), r["gene"])])
-            prev = r
-        genes = []
-        for run in runs:
-            total = sum(L for L, _ in run)
-            # one gene split by the annotation: some pieces are partial and together they make one protein's length;
-            # neighbours that are each whole (a tandem pair, as in Ipomoea) stay apart
-            if len(run) > 1 and any(L < 0.5 * med for L, _ in run) and total <= 1.5 * med:
-                genes.append((total, [x for _, x in run]))
-            else:
-                genes += [(L, [x]) for L, x in run]
-        out[sp] = genes
-    res = {}
-    for sp, gl in out.items():
-        intact = [L for L, _ in gl if L >= 0.5 * med]
-        frag = [L for L, _ in gl if L < 0.5 * med]
-        res[sp] = (len(intact), len(frag), sorted(intact, reverse=True) + sorted(frag, reverse=True), gl)
-    return res, med
-
-
-def profile_states(repo):
-    """Every genome x panel gene of Figure 3, with no open state: present (an intact gene), fragment (only a remnant:
-    the panel's 'remnant', or a fragment in the gene's synteny slot) or absent; `gap` marks a fragment or absence where
-    the synteny check found an assembly gap or a sequence end in the gene's slot (drawn as N). The calls are those of
-    18 Dec (sets/final_calls.tsv), with three later checks: KNL2 in the six Droseraceae from the profile search (its
-    verdict's synteny gives the N), SGO in Luzula from its gene tree, SYN4 intact copies from the kleisin tree.
-    -> (DataFrame species, unit, complex, state, gap, copies, set_by, published, agrees; syn4; median SYN4 length)"""
-    fc = pd.read_csv(os.path.join(repo, AN, "sets", "final_calls.tsv"), sep="\t")
-    pc = pd.read_csv(os.path.join(repo, AN, "panel", "calls.tsv"), sep="\t")
-    vd = pd.read_csv(os.path.join(repo, AN, "profile", "KNL2", "verdict.tsv"), sep="\t")
-    tc = pd.read_csv(os.path.join(repo, AN, "gene_trees", "panel_tree_calls_BUB3_SGO.tsv"), sep="\t")
-    cc = pd.read_csv(os.path.join(repo, AN, "panel", "controls_check.tsv"), sep="\t")
-    syn4, med = syn4_copies(repo)
-    rows = []
-    for _, r in fc.iterrows():
-        syn = "" if pd.isna(r["synteny"]) else str(r["synteny"])
-        if r["final"] == "present":
-            st = "present"
-        elif r["panel_call"] == "remnant" or syn == "fragment in its slot":
-            st = "fragment"
-        else:
-            st = "absent"
-        rows.append(dict(species=r["species"], unit=r["unit"], complex=r["complex"], state=st,
-                         gap=bool(st != "present" and syn == "gap or sequence end"), copies=None,
-                         set_by=f"sets/final_calls.tsv: {r['final']} (panel {r['panel_call']}"
-                                + (f"; synteny {syn})" if syn else ")")))
-    g = pd.DataFrame(rows).set_index(["species", "unit"])
-    if g.index.duplicated().any():
-        raise SystemExit("Figure 3: final_calls.tsv has a genome x unit twice")
-    for _, r in vd[vd["species"].isin(DROSERACEAE)].iterrows():
-        v = str(r["verdict"])
-        st = "present" if v.startswith("present") else "absent"
-        gap = bool(st == "absent" and str(r["synteny"]) == "gap or sequence end")
-        g.loc[(r["species"], "KNL2"), ["state", "gap", "set_by"]] = [
-            st, gap, f"profile/KNL2/verdict.tsv: {v} ({r['reason']})"]
-    for _, r in tc.iterrows():
-        if r["verdict"] == "loss rejected":
-            for sp in str(r["holo_species"]).split(","):
-                g.loc[(sp, r["gene"]), ["state", "gap", "set_by"]] = [
-                    "present", False, f"gene_trees/panel_tree_calls_BUB3_SGO.tsv: loss rejected ({r['reason']})"]
-    for _, r in pc[pc["unit"] == "CENH3"].iterrows():
-        if g.loc[(r["species"], "CENH3"), "state"] == "present":
-            # copies in the scan's input; a gene found only in its synteny slot (unannotated) is one copy
-            g.loc[(r["species"], "CENH3"), "copies"] = max(int(r["copies_input"]), 1)
-    for sp, (n_int, n_frag, _lens, _gl) in syn4.items():
-        g.loc[(sp, "SYN4"), "copies"] = n_int
-        if n_int == 0:
-            g.loc[(sp, "SYN4"), "state"] = "fragment" if n_frag else "absent"
-    g["published"] = ""
-    g["agrees"] = ""
-    for _, r in cc.iterrows():
-        if (r["species"], r["unit"]) not in g.index:
+    for sp in tips_of(tree):
+        if sp in monocots:
+            out[sp] = ("\u03b3", "\u03b4") if sp == "Oryza_sativa" else ("",)
             continue
-        ours = g.loc[(r["species"], r["unit"]), "state"]
-        exp = str(r["expected"])
-        g.loc[(r["species"], r["unit"]), ["published", "agrees"]] = [
-            f"{exp} ({str(r['source']).split(' ')[0]} {str(r['source']).split(' ')[1]})",
-            "yes" if (exp in ("absent", "remnant")) == (ours != "present") else "no"]
-    missing = set(g["complex"]) - set(COMPLEX_ORDER)
-    if missing:
-        raise SystemExit(f"Figure 3: complexes without a place in COMPLEX_ORDER: {sorted(missing)}")
-    return g.reset_index(), syn4, med
+        kinds = set()
+        for cov in lo.loc[lo["species"] == sp, "model_cover"]:
+            c = {k: float(v) for k, v in (x.rsplit(":", 1) for x in cov.split(";"))}
+            kinds.add("\u03b1" if c.get("KNL2_AT5G02520", 0) > c.get("KNL2_AT1G58210", 0) else "\u03b2")
+        if kinds and kinds != {"\u03b1", "\u03b2"}:
+            raise SystemExit(f"Figure 3: {sp} has KNL2 {kinds}, not both alpha and beta")
+        out[sp] = ("\u03b1", "\u03b2")
+    return out
 
 
-def text_width_in(texts, **kw):
-    """Widest of `texts` in inches, as drawn with the given text properties."""
-    f = plt.figure()
-    r = f.canvas.get_renderer()
-    w = max(f.text(0, 0, t, **kw).get_window_extent(r).width for t in texts) / f.dpi
-    plt.close(f)
-    return w
-
-
-def fig3(repo, out_png, commit=""):
-    import textwrap
-    from matplotlib.patches import Rectangle
-    g, syn4, med = profile_states(repo)
-    tree = parse_newick(open(os.path.join(repo, "config", "gene_scan_species_tree.txt")).read())
-    roles = pd.read_csv(os.path.join(repo, "config", "gene_scan.csv"))
-    holo = set(roles.loc[roles["centromere"] == "holocentric", "species_id"])
-    hr = roles[roles["role"] == "holo"]
-    trans = dict(zip(hr["species_id"], hr["transition"]))
-    H_, order, P = layout(tree)
-    if set(order) != set(g["species"]):
-        raise SystemExit("Figure 3: the tree and final_calls.tsv hold different genomes")
-    G = g.set_index(["species", "unit"])
-    shown = g[~g["unit"].isin(LEFT_OUT)]
-    groups = [(c, list(dict.fromkeys(shown.loc[shown["complex"] == c, "unit"]))) for c in COMPLEX_ORDER]
-    groups = [(c, us) for c, us in groups if us]
-    n = len(order)
-    # geometry in inches (the axes' data units are inches of the figure)
-    x_cx, x_br, x_gn, x_g0, x_g1 = 0.92, 0.98, 1.60, 1.68, 6.46
-    cw = (x_g1 - x_g0) / n
-    bw, bh, rh, ggap = 0.17, 0.084, 0.114, 0.05
-    n_rows = sum(len(us) for _, us in groups)
-    grid_h = n_rows * rh + (len(groups) - 1) * ggap
-    name_h = text_width_in([display_name(s) for s in order], fontsize=7, style="italic")
-    top_pad, tree_h, pill_h, bottom_h = 0.04, 0.50, 0.20, 0.98
-    H = top_pad + tree_h + 0.12 + name_h + 0.05 + pill_h + grid_h + bottom_h
-    fig = plt.figure(figsize=(WIDTH_IN, H))
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.set_xlim(0, WIDTH_IN)
-    ax.set_ylim(0, H)
-    ax.set_axis_off()
-    y_root = H - top_pad
-    y_tip = y_root - tree_h
-    y_pill = y_tip - 0.12 - name_h - 0.05 - pill_h / 2
-    y_g = y_pill - pill_h / 2          # top of the grid
-
-    def colx(i):
-        return x_g0 + (i + 0.5) * cw
-
-    def nx(node):
-        return x_g0 + (-P(node)[1] + 0.5) * cw
-
-    def ny(node):
-        return y_root - P(node)[0] / H_ * tree_h
-
-    def all_holo(node):
-        return all(t in holo for t in tips_of(node))
-
-    # the declared tree, root at the top; holocentric lineages purple
+def copy_groups(repo, g, syn4):
+    """CENH3 and SYN4 copies per genome as groups of twins: {(genome, unit): [group sizes]}. Two SYN4 copies are twins
+    when the smallest clade of the kleisin tree that holds both has no other genome in it (the species' own doubling),
+    or when they are neighbours on one sequence (a tandem pair). CENH3 copies are twins in the genomes that carry most
+    genes twice (the panel's usual copies per gene)."""
+    from collections import Counter
+    tree = parse_newick(re.sub(r"\)[^,():;]*", ")", re.sub(r":[0-9.eE+-]+", "", open(os.path.join(
+        repo, AN, "gene_trees", "panel_SYN", "panel_SYN.treefile")).read())))
+    lab = pd.read_csv(os.path.join(repo, AN, "gene_trees", "panel_SYN", "labels.tsv"), sep="\t")
+    name = {(r["species"], r["gene"]): r["label"] for _, r in lab.iterrows()}
+    code = {r["label"]: r["species"] for _, r in lab.iterrows()}
     clades = []
 
-    def draw(node):
-        if isinstance(node, str):
+    def walk(n):
+        if not isinstance(n, str):
+            clades.append(set(tips_of(n)))
+            for k in n:
+                walk(k)
+
+    walk(tree)
+    usual = pd.read_csv(os.path.join(repo, AN, "panel", "gate.tsv"), sep="\t").set_index("species")["copies_baseline"]
+    out = {}
+    for sp, (_n, _f, lengths, models) in syn4.items():
+        whole = [[name[(sp, x)] for x in genes] + list(genes) for L, genes in models if L in lengths[:_n]][:_n]
+        root = list(range(len(whole)))
+        for i in range(len(whole)):
+            for j in range(i):
+                a, b = whole[i], whole[j]
+                la, lb = [x for x in a if x in code], [x for x in b if x in code]
+                own = any(all(code.get(t) == sp for t in min((c for c in clades if x in c and y in c), key=len))
+                          for x in la for y in lb)
+                ga, gb = ([re.match(r"(.+)-g(\d+)$", x) for x in k if x not in code] for k in (a, b))
+                near = any(m and n and m.group(1) == n.group(1) and abs(int(m.group(2)) - int(n.group(2))) == 1
+                           for m in ga for n in gb)
+                if own or near:
+                    root = [root[j] if r == root[i] else r for r in root]
+        out[(sp, "SYN4")] = sorted(Counter(root).values(), reverse=True)
+    for _, r in g[g["unit"] == "CENH3"].iterrows():
+        n, k = int(r["copies"]), int(usual[r["species"]])
+        out[(r["species"], "CENH3")] = [k] * (n // k) + [1] * (n % k)
+    return out
+
+
+def fig3(repo, out_png, commit="", states=None):
+    """The 47 panel genes in the 21 genomes, one row per genome beside the declared tree. The genes of FOCUS as large
+    coloured dots (filled: present, open: missing, dashed: unclear), the others as thin ticks; every loss as a tick in
+    the gene's colour on the branch whose genomes all lack it. -> (figure, the calls)"""
+    from matplotlib.patches import Circle, Rectangle, Wedge
+    g, syn4, _med = states or panel_calls(repo)
+    roles = pd.read_csv(os.path.join(repo, "config", "gene_scan.csv"))
+    holo = set(roles.loc[roles["centromere"] == "holocentric", "species_id"])
+    trans = {r["species_id"]: str(r["transition"]).split()[0] for _, r in roles.iterrows() if r["species_id"] in holo}
+    tree = parse_newick(open(os.path.join(repo, "config", "gene_scan_species_tree.txt")).read())
+    _h, order, _p = layout(tree)
+    cell = {(r["species"], r["unit"]): r for _, r in g.iterrows()}
+    units = {}
+    for _, r in g.iterrows():
+        if r["unit"] not in LEFT_OUT:
+            units.setdefault(r["complex"], [])
+            if r["unit"] not in units[r["complex"]]:
+                units[r["complex"]].append(r["unit"])
+    kinds = knl2_kinds(repo, tree)
+    groups = copy_groups(repo, g, syn4)
+
+    # columns: the complexes side by side, each with its focus genes first, then a thin tick per other gene
+    x0, gap, thin, dotw = 2.645, 0.05, 0.0413, 0.118
+    cols, blocks, x = {}, [], x0
+    for cx in COMPLEX_ORDER:
+        if cx not in units:
+            continue
+        a = x
+        for u in [u for u in FOCUS if u in units[cx]] + [u for u in units[cx] if u not in FOCUS]:
+            w = WIDE.get(u, dotw) if u in FOCUS else thin
+            cols[u] = (x, w)
+            x += w
+        blocks.append((cx, a, x))
+        x += gap
+    W = WIDTH_IN
+    notes = (
+        f"Real data: {sum(len(v) for v in units.values())} centromere genes in 21 genomes, by complex. Missing: two "
+        "independent methods agree. Unclear: an assembly gap at its place, or the gene is there with a broken reading "
+        "frame. CENH3, SYN4: one dot per copy; overlapping = a pair that the genome\u2019s doubling explains, or a "
+        "tandem pair; open = a lost SYN4 copy. KNL2: \u03b1 and \u03b2 in eudicots, \u03b3 and \u03b4 in rice, one "
+        "kind in other monocots; N = assembly gap at its place. MPS1: the checkpoint kinase, AT1G77720. "
+        "sets/final_calls.tsv, profile/KNL2/, "
+        "gene_trees/"
+        + (f"; commit {commit}." if commit else "."))
+    notes = textwrap.wrap(notes, 128)
+    rh, head, foot = 0.147, 1.06, 0.36 + 0.115 * len(notes)
+    H = head + rh * len(order) + foot
+    fig = plt.figure(figsize=(W, H))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, W)
+    ax.set_ylim(0, H)
+    ax.set_axis_off()
+    y_of = {sp: H - head - (i + 0.5) * rh for i, sp in enumerate(order)}
+    right = blocks[-1][2]
+
+    ax.text(0.03, H - 0.15, "Losses differ between lineages; KNL2 is lost four times, also in monocentrics", fontsize=9,
+            va="center")
+    for sp in order:
+        if sp in holo:
+            ax.add_patch(Rectangle((1.26, y_of[sp] - rh / 2), right - 1.26 + 0.03, rh, fc=BAND, ec="none", zorder=0))
+
+    # the tree, with every loss on the branch where all its genomes lack the gene
+    xmap = {8: 0.05, 7: 0.13, 6: 0.21, 5: 0.3, 4: 0.48, 3: 0.59, 2: 0.69, 1: 1.0, 0: 1.21}
+    own_x = {("Cuscuta_campestris", "Cuscuta_epithymum"): 0.6,
+             ("Cuscuta_campestris", "Cuscuta_epithymum", "Ipomoea_cairica"): 0.42,
+             ("Dionaea_muscipula", "Drosera_regia"): 0.8}
+
+    def nx(n):
+        return own_x.get(tuple(sorted(tips_of(n))), xmap[0 if isinstance(n, str) else height(n)])
+
+    def ny(n):
+        if isinstance(n, str):
+            return y_of[n]
+        ys = [ny(k) for k in n]
+        return (ys[0] + ys[-1]) / 2
+
+    def all_in(n, s):
+        return all(t in s for t in tips_of(n))
+
+    lost = {}
+    for u in FOCUS:
+        gone = {sp for sp in order if cell[(sp, u)]["state"] == "missing"}
+        if u == "SYN4":         # one of the family's two SYN4 loci lost: the Droseraceae with a single intact copy
+            gone = {sp for sp in DROSERACEAE if syn4[sp][0] == 1}
+        lost[u] = gone
+
+    def ticks_on(n, parent):
+        out = []
+        for u in FOCUS:
+            if lost[u] and all_in(n, lost[u]) and not (parent is not None and all_in(parent, lost[u])):
+                k = len(kinds[tips_of(n)[0]]) if u == "KNL2" else 1
+                out += [colour_of(u, cell[(order[0], u)]["complex"])] * k
+        return out
+
+    def draw(n, parent=None):
+        if isinstance(n, str):
             return
-        xs = [nx(k) for k in node]
-        ax.plot([min(xs), max(xs)], [ny(node)] * 2, color=HOLO if all_holo(node) else BRANCH,
-                lw=1.6 if all_holo(node) else 1.0, solid_capstyle="butt")
-        for k in node:
-            h = all_holo(k)
-            ax.plot([nx(k)] * 2, [ny(node), ny(k)], color=HOLO if h else BRANCH, lw=1.6 if h else 1.0,
-                    solid_capstyle="butt")
-            if h and not all_holo(node):
-                clades.append(k)
-            draw(k)
+        ys = [ny(k) for k in n]
+        ax.plot([nx(n)] * 2, [min(ys), max(ys)], color=HOLO if all_in(n, holo) else BRANCH, lw=1.0,
+                solid_capstyle="projecting")
+        for k in n:
+            h = all_in(k, holo)
+            xa, xb, yy = nx(n), nx(k), ny(k)
+            ax.plot([xa, xb], [yy] * 2, color=HOLO if h else BRANCH, lw=1.7 if h else 1.0, solid_capstyle="butt",
+                    zorder=2)
+            tk = ticks_on(k, n)
+            start = xa
+            if h and not all_in(n, holo):
+                ax.text(xa + 0.115, yy, "/".join(sorted({trans[t] for t in tips_of(k)})), ha="center", va="center",
+                        color="white", fontsize=7, fontweight="bold", zorder=4,
+                        bbox=dict(boxstyle="round,pad=0.14,rounding_size=0.2", fc=HOLO, ec="none"))
+                start = xa + 0.2
+            dx = 0.05 if len(tk) < 8 else 0.046
+            mid = (start + xb) / 2 - (len(tk) - 1) * dx / 2
+            for i, (fc, ec) in enumerate(tk):
+                ax.add_patch(Rectangle((mid + i * dx - 0.0165, yy - 0.055), 0.033, 0.11, fc=fc, ec=ec, lw=0.5,
+                                       zorder=5))
+            draw(k, n)
 
     draw(tree)
-    for i, sp in enumerate(order):
-        x = colx(i)
-        ax.plot(x, y_tip - 0.055, "o", ms=4.2, mfc=HOLO if sp in holo else "white",
-                mec=HOLO if sp in holo else MONO_EDGE, mew=0.9, zorder=3)
-        ax.text(x, y_tip - 0.12, display_name(sp), ha="right", va="center", rotation=90, rotation_mode="anchor",
-                fontsize=7, style="italic")
-    # one label per origin, over its holocentric columns
-    for k in clades:
-        idx = [order.index(t) for t in tips_of(k)]
-        a, b = colx(min(idx)), colx(max(idx))
-        lab = "/".join(sorted({trans[t] for t in tips_of(k)}))
-        ax.text((a + b) / 2, y_pill, lab, ha="center", va="center", color="white", fontsize=7, fontweight="bold",
-                zorder=4, bbox=dict(boxstyle="round,pad=0.15,rounding_size=0.2", fc=HOLO, ec="none"))
-    # rows
-    y_bottom = y_g - grid_h
-    for i, sp in enumerate(order):
-        if sp in holo:
-            ax.add_patch(Rectangle((colx(i) - cw / 2, y_bottom - 0.03), cw, y_g - y_bottom + 0.03 + pill_h,
-                                   fc=BAND, ec="none", zorder=0))
-    y = y_g
-    for c, us in groups:
-        y0 = y
-        for u in us:
-            yc = y - rh / 2
-            ax.text(x_gn, yc, u, ha="right", va="center", fontsize=7)
-            for i, sp in enumerate(order):
-                r = G.loc[(sp, u)]
-                x = colx(i)
-                st = r["state"]
-                fc_ = PRES if st == "present" else FRAG if st == "fragment" else "white"
-                ax.add_patch(Rectangle((x - bw / 2, yc - bh / 2), bw, bh, fc=fc_, ec=PRES,
-                                       lw=0.5 if st == "present" else 0.7, zorder=2))
-                if st != "present" and r["gap"]:
-                    ax.text(x, yc - 0.002, "N", ha="center", va="center", fontsize=7, fontweight="bold",
-                            color="black", zorder=3)
-                if st == "present" and u in COUNTED and r["copies"] is not None and r["copies"] == r["copies"]:
-                    ax.text(x, yc - 0.002, str(int(r["copies"])), ha="center", va="center", fontsize=7,
-                            fontweight="bold", color="white", zorder=3)
-            y -= rh
-        y1 = y
-        ax.plot([x_br, x_br], [y1 + 0.02, y0 - 0.02], color=META, lw=0.8, solid_capstyle="butt")
-        ax.text(x_cx, (y0 + y1) / 2, COMPLEX_LABEL.get(c, c), ha="right", va="center", fontsize=7, color=META)
-        y -= ggap
-    # legend
-    ly = y_bottom - 0.2
-    lx = 0.05
-    r_ = fig.canvas.get_renderer()
+    for sp in order:
+        h = sp in holo
+        ax.plot(1.25, y_of[sp], "o", ms=4.2, mfc=HOLO if h else "white", mec=HOLO if h else MONO_EDGE, mew=0.9,
+                zorder=4)
+        ax.text(1.32, y_of[sp], display_name(sp), ha="left", va="center", fontsize=7, style="italic")
 
-    def right_of(t):
-        return ax.transData.inverted().transform(t.get_window_extent(r_).get_points())[1][0]
+    # headers: the complex over its columns, the focus genes upright
+    yb = H - head + 0.04
+    two = {"CENH3 loading": "CENH3\nloading", "SAC": "checkpoint"}
+    for cx, a, b in blocks:
+        ax.plot([a + 0.005, b - 0.005], [H - 0.5] * 2, color="#8c8c8c", lw=0.8)
+        xc, ha = {"CPC": (a, "left"), "cohesin": (a, "left"), "condensin": (b, "right")}.get(
+            cx, ((a + b) / 2, "center"))
+        if cx == "shugoshin":       # a single gene: named like one
+            ax.text(xc, yb, "SGO", rotation=90, ha="center", va="bottom", fontsize=7, color=META)
+            continue
+        ax.text(xc, H - 0.47, two.get(cx, cx), ha=ha, va="bottom", fontsize=7, linespacing=0.95)
+        for u in units[cx]:
+            if u in FOCUS:
+                xu, w = cols[u]
+                fc, ec = colour_of(u, cx)
+                c = ec if cx == "SAC" else fc
+                ax.text(xu + (w / 2 if u not in WIDE else 0.055 if u != "KNL2" else 0.12), yb,
+                        u.replace("Survivin-like", "Survivin-\nlike"), rotation=90, ha="center", va="bottom",
+                        fontsize=7, color=c, fontweight="bold", linespacing=0.9)
 
-    for label, st, nmark in (("present", "present", False), ("fragment", "fragment", False),
-                             ("absent", "absent", False), ("absent, assembly gap at its place", "absent", True)):
-        ax.add_patch(Rectangle((lx, ly - bh / 2), bw, bh, fc=PRES if st == "present" else FRAG if st == "fragment"
-                               else "white", ec=PRES, lw=0.5 if st == "present" else 0.7))
-        if nmark:
-            ax.text(lx + bw / 2, ly - 0.002, "N", ha="center", va="center", fontsize=7, fontweight="bold")
-        t = ax.text(lx + bw + 0.06, ly, label, va="center", fontsize=7)
-        lx = right_of(t) + 0.2
-    ax.add_patch(Rectangle((lx, ly - bh / 2), bw, bh, fc=PRES, ec=PRES, lw=0.5))
-    ax.text(lx + bw / 2, ly - 0.002, "2", ha="center", va="center", fontsize=7, fontweight="bold", color="white")
-    ax.text(lx + bw + 0.06, ly, "intact copies (CENH3, SYN4)", va="center", fontsize=7)
-    n_gap = int((shown["gap"] & (shown["state"] != "present")).sum())
-    notes = (
-        "Fragment: only a remnant of the gene (the panel's 'remnant', or a fragment in its synteny slot). N: no intact "
-        f"gene, and the synteny check met a run of N or a sequence end where it would sit ({n_gap} cells). Calls of "
-        "18 Dec with three later checks: KNL2 in the Droseraceae from the profile search (no locus in any of the six), "
-        "SGO in Luzula from its gene tree (present), SYN4 copies from the kleisin tree (intact at \u2265 50% of the "
-        f"median length, {med:,.0f} aa; split models joined). Real data: sets/final_calls.tsv, profile/KNL2/"
-        "verdict.tsv, gene_trees/, panel/calls.tsv and members.tsv" + (f"; commit {commit}." if commit else "."))
-    ax.text(0.05, ly - 0.17, "\n".join(textwrap.wrap(notes, 118)), va="top", ha="left", fontsize=7, color=META,
-            linespacing=1.3)
+    def dot(xc, yc, kind, fc, ec, r=0.046, text=""):
+        if kind == "altered":           # shortened, or with another gene's start: the lower half filled, as the ticks
+            ax.add_patch(Circle((xc, yc), r, fc="white", ec=ec, lw=0.8, zorder=3))
+            ax.add_patch(Wedge((xc, yc), r, 180, 360, fc=fc, ec="none", zorder=3.1))
+            if text:
+                ax.text(xc, yc - 0.005, text, ha="center", va="center", fontsize=7, zorder=4, fontweight="bold",
+                        color="black")
+            return
+        if kind == "present":
+            ax.add_patch(Circle((xc, yc), r, fc=fc, ec=ec, lw=0.6, zorder=3))
+        elif kind == "missing":
+            ax.add_patch(Circle((xc, yc), r, fc="white", ec=ec, lw=1.1, zorder=3))
+        else:
+            ax.add_patch(Circle((xc, yc), r, fc="white", ec="#6b6b6b", lw=0.8, ls=(0, (1.6, 1.2)), zorder=3))
+        if text:
+            ax.text(xc, yc - 0.005, text, ha="center", va="center", fontsize=7, zorder=4, fontweight="bold",
+                    color="white" if kind == "present" else ec)
+
+    def tick(xc, yc, kind):
+        if kind == "whole":
+            ax.add_patch(Rectangle((xc - 0.0135, yc - 0.046), 0.027, 0.092, fc="#c2c2c2", ec="none", zorder=2))
+        elif kind == "altered":
+            ax.add_patch(Rectangle((xc - 0.0135, yc - 0.046), 0.027, 0.048, fc="#4d4d4d", ec="none", zorder=2))
+        else:
+            ax.add_patch(Rectangle((xc - 0.0125, yc - 0.045), 0.025, 0.09, fc="white", ec="#333333", lw=0.7, zorder=2))
+
+    for sp in order:
+        yy = y_of[sp]
+        for u, (xu, w) in cols.items():
+            r = cell[(sp, u)]
+            if u not in FOCUS:
+                tick(xu + w / 2, yy, "unclear" if r["state"] == "unclear" else
+                     "altered" if r["form"] in ("shortened", "new start") else "whole")
+                if r["state"] == "missing":
+                    raise SystemExit(f"Figure 3: {u} is missing in {sp} but drawn as a thin column")
+                continue
+            fc, ec = colour_of(u, r["complex"])
+            state = "altered" if r["form"] in ("shortened", "new start") else r["state"]
+            if u == "KNL2":
+                ks = kinds[sp]
+                for i, k in enumerate(ks):
+                    dot(xu + 0.06 + (i if len(ks) > 1 else 0.5) * 0.122, yy, state, fc, ec, 0.056, k)
+                if r["gap"]:
+                    ax.text(xu + 0.3, yy - 0.003, "N", ha="center", va="center", fontsize=7, fontweight="bold")
+            elif u in ("CENH3", "SYN4"):
+                if sum(groups[(sp, u)]) != int(r["copies"]):
+                    raise SystemExit(f"Figure 3: {sp} {u}: {groups[(sp, u)]} against {r['copies']} copies")
+                xd = xu + 0.055
+                for k in groups[(sp, u)]:
+                    for i in range(k):
+                        dot(xd + i * TWIN_DX, yy, state, fc, "white" if k > 1 else ec)
+                    xd += (k - 1) * TWIN_DX + COPY_DX
+                if u == "SYN4" and sp in lost["SYN4"]:
+                    dot(xd, yy, "missing", fc, ec)
+            else:
+                dot(xu + w / 2, yy, state, fc, ec)
+
+    # key
+    yk = foot - 0.16
+    x = 0.1
+    ax.add_patch(Rectangle((x - 0.0165, yk - 0.055), 0.033, 0.11, fc=KNL2_C, ec=KNL2_C, lw=0.5))
+    ax.plot([x - 0.07, x + 0.07], [yk] * 2, color=BRANCH, lw=1.0, zorder=0)
+    ax.text(x + 0.11, yk, "lost on this branch", va="center", fontsize=7)
+    for x, kind, lab in ((1.45, "present", "present"), (2.1, "altered", "shortened or new start"),
+                         (3.48, "missing", "missing"), (4.13, "unclear", "unclear")):
+        dot(x, yk, kind, LOSS_C, LOSS_C)
+        ax.text(x + 0.085, yk, lab, va="center", fontsize=7)
+    ax.text(4.78, yk, "other genes, same states:", va="center", fontsize=7)
+    for x, kind in ((6.12, "whole"), (6.22, "altered"), (6.32, "unclear")):
+        tick(x, yk, kind)
+    ax.text(0.03, foot - 0.3, "\n".join(notes), va="top", ha="left", fontsize=7, color=META, linespacing=1.2)
     fig.savefig(out_png)
     return fig, g
 
 
+# ---------------------------------------------------------------- Figure S: how the calls were made, and the check
+def published_controls(repo):
+    """The published calls that the protein search is measured on (panel/controls_check.tsv, 18 December), without the
+    rows that config/gene_scan_panel_controls.csv marks 'not tested': the paper did not test the panel's gene"""
+    cc = pd.read_csv(os.path.join(repo, AN, "panel", "controls_check.tsv"), sep="\t")
+    pub = pd.read_csv(os.path.join(repo, "config", "gene_scan_panel_controls.csv"))
+    out = {(r["species"], r["unit"]) for _, r in pub.iterrows() if r["expected"] == "not tested"}
+    return cc[[k not in out for k in zip(cc["species"], cc["unit"])]].reset_index(drop=True)
+
+
+def fig_s(repo, out_png, commit="", states=None):
+    """How the calls of Figure 3 were made and how well they hold. a: the genome x gene pairs that the protein search
+    did not find, one square each, by what a later step made of them; b: the search alone against the published calls,
+    without the genes that a paper did not test (MPS1: another gene of that name); c: how much of each shortened C.
+    epithymum protein is left, ours against Neumann 2023's own proteins (config/gene_scan_published_lengths.csv: the
+    share of the C. campestris or C. australis protein's residues with a counterpart in the C. epithymum protein, in
+    the alignments of their Dataset S1, best pair). -> (figure, dict of its numbers)"""
+    from matplotlib.patches import Rectangle
+    g, _s, _m = states or panel_calls(repo)
+    g = g[~g["unit"].isin(LEFT_OUT)]
+    cc = published_controls(repo)
+    pl = pd.read_csv(os.path.join(repo, "config", "gene_scan_published_lengths.csv"))
+    neumann = dict(zip(pl["unit"], pl["share_left"]))
+    pc = pd.read_csv(os.path.join(repo, AN, "panel", "calls.tsv"), sep="\t").fillna("")
+    W, H = WIDTH_IN, 3.14
+    fig = plt.figure(figsize=(W, H))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, W)
+    ax.set_ylim(0, H)
+    ax.set_axis_off()
+
+    def title(x, y, letter, text):
+        ax.text(x, y, letter, fontsize=10, fontweight="bold", va="baseline")
+        ax.text(x + 0.17, y, text, fontsize=9, va="baseline")
+
+    def square(x, y, fill, edge, s=0.088, ls="-", lw=0.9):
+        ax.add_patch(Rectangle((x, y), s, s, fc=fill, ec=edge, lw=lw, ls=ls))
+
+    found = int((g["step"] == "protein search").sum())
+    rest = g[g["step"] != "protein search"]
+    title(0.03, H - 0.17, "a", f"The protein search found {found} of {len(g)}; what became of the other {len(rest)}")
+    y, pitch = H - 0.5, 0.106
+    x = 0.08
+    groups = []
+    for step, lab in (("synteny", "found between\ntheir neighbours"), ("gene tree", "by gene\ntree"),
+                      ("published", "in the\npapers")):
+        sub = rest[(rest["state"] == "present") & (rest["step"] == step)]
+        a = x
+        for _ in range(len(sub)):
+            square(x, y, "#8c8c8c", "#8c8c8c")
+            x += pitch
+        groups.append((a, x - (pitch - 0.088), f"{len(sub)}", lab))
+        x += 0.24
+    n_there = int((rest["state"] == "present").sum())
+    spans = [(0.08, x - 0.24 - (pitch - 0.088), f"{n_there} are there after all")]
+    x += 0.0
+    a0 = x
+    miss = rest[rest["state"] == "missing"]
+    for u_set, lab in ((("KNL2",), "KNL2\n(4 losses)"), (("BUB3.3",), "BUB3.3"),
+                       (("BMF1", "BMF2", "BMF3", "MAD2", "MPS1"), "BMF1\u20133,\nMAD2, MPS1"),
+                       (("Survivin-like",), "Survivin-\nlike")):
+        x += 0.1 if u_set[0] == "Survivin-like" else 0
+        sub = miss[miss["unit"].isin(u_set)]
+        fc, ec = colour_of(u_set[0], sub["complex"].iloc[0])
+        a = x
+        for _ in range(len(sub)):
+            square(x, y, "white", ec, lw=1.2)
+            x += pitch
+        groups.append((a, x - (pitch - 0.088), f"{len(sub)}", lab))
+        x += 0.22
+    if sum(len(miss[miss["unit"] == u]) for u in FOCUS) != len(miss):
+        raise SystemExit("Figure S: a missing gene has no group")
+    spans.append((a0, x - 0.22 - (pitch - 0.088), f"{len(miss)} missing: two methods agree"))
+    x += 0.08
+    a0 = x
+    unc = rest[rest["state"] == "unclear"]
+    for _ in range(len(unc)):
+        square(x, y, "white", "#555555", ls=(0, (1.5, 1.1)), lw=0.8)
+        x += pitch
+    spans.append((a0, x - (pitch - 0.088), f"{len(unc)} unclear"))
+    groups.append((a0, x - (pitch - 0.088), "", "gap or broken\nreading frame"))
+    for a, b, lab in spans:
+        ax.plot([a, b], [y + 0.125] * 2, color="#8c8c8c", lw=0.7)
+        ax.text(a, y + 0.145, lab, ha="left", va="bottom", fontsize=7.5)
+    for a, b, n, lab in groups:
+        ax.text((a + b) / 2, y - 0.035, f"{n} {lab}".strip(), ha="center", va="top", fontsize=7, color=META,
+                linespacing=1.05)
+
+    # b: the search alone against the papers
+    yb = H - 1.1
+    title(0.03, yb, "b", "The search alone against the papers")
+    change = cc[~cc["expected"].isin(["present", "not tested"])]
+    there = cc[cc["expected"] == "present"]
+    ok = {k: int((~v["verdict"].str.startswith("MISMATCH")).sum()) for k, v in (("change", change), ("there", there))}
+    y = yb - 0.33
+    ax.text(0.08, y + 0.125, f"Genes the papers report as changed: {ok['change']} of {len(change)} found", fontsize=7.5,
+            va="bottom")
+    for i in range(len(change)):
+        hit = i < ok["change"]
+        square(0.08 + i * pitch, y, "#8c8c8c" if hit else "white", "#8c8c8c" if hit else "#b00020",
+               lw=0.9 if hit else 1.3)
+    ax.text(0.08 + len(change) * pitch + 0.05, y + 0.04, "missed: Borealin (assembly gap)", fontsize=7, va="center",
+            color=META)
+    y -= 0.34
+    ax.text(0.08, y + 0.125, f"Genes the papers report as present: {ok['there']} of {len(there)} found", fontsize=7.5,
+            va="bottom")
+    per = 27
+    for i in range(len(there)):
+        r, c = divmod(i, per)
+        hit = i < ok["there"]
+        square(0.08 + c * pitch, y - r * pitch, "#8c8c8c" if hit else "white", "#8c8c8c" if hit else "#b00020",
+               lw=0.9 if hit else 1.3)
+    y -= ((len(there) - 1) // per) * pitch
+    bad = there.loc[there["verdict"].str.startswith("MISMATCH"), "unit"].tolist()
+    ax.text(0.08, y - 0.05, "missed: " + ", ".join(sorted(bad)) + " (there, but not recognised)", fontsize=7, va="top",
+            color=META)
+
+    # c: shortened genes, ours against the published proteins
+    x0c = 3.72
+    title(x0c, yb, "c", "Shortened genes: ours and published")
+    ce = pc[(pc["species"] == "Cuscuta_epithymum") & (pc["call"] == "truncated")]
+    ours = {r["unit"]: float(r["note"].split("(")[1].split(" of ")[0]) for _, r in ce.iterrows() if r["unit"] in neumann}
+    genes = sorted(ours, key=lambda u: neumann[u])
+    other = min(v for k, v in neumann.items() if k not in ours)
+    ax0, ax1, lo = 4.42, 6.3, 0.6
+
+    def px(v):
+        return ax0 + (ax1 - ax0) * (v - lo) / (1 - lo)
+
+    top = yb - 0.36
+    dy = 0.142
+    for i, u in enumerate(genes):
+        yy = top - i * dy
+        ax.plot([ax0, ax1], [yy] * 2, color="#e3e3e3", lw=0.6, zorder=0)
+        ax.plot([px(ours[u]), px(neumann[u])], [yy] * 2, color="#8c8c8c", lw=1.0, zorder=1)
+        ax.plot(px(neumann[u]), yy, "o", ms=5.0, mfc="white", mec="black", mew=1.0, zorder=2)
+        ax.plot(px(ours[u]), yy, "o", ms=3.0, mfc="black", mec="black", zorder=3)
+        ax.text(ax0 - 0.06, yy, u, ha="right", va="center", fontsize=7)
+    base = top - len(genes) * dy + 0.03
+    ax.plot([ax0, ax1], [base] * 2, color="black", lw=0.6)
+    for v in (0.6, 0.7, 0.8, 0.9, 1.0):
+        ax.plot([px(v)] * 2, [base, base - 0.03], color="black", lw=0.6)
+        ax.text(px(v), base - 0.045, f"{v * 100:.0f}%", ha="center", va="top", fontsize=7)
+    ax.text((ax0 + ax1) / 2, base - 0.17, "of the relatives\u2019 protein left in $\\it{C. epithymum}$", ha="center",
+            va="top", fontsize=7)
+    yk = yb - 0.19
+    ax.plot(x0c + 0.24, yk, "o", ms=3.0, mfc="black", mec="black")
+    ax.text(x0c + 0.31, yk, "our search of the genome", fontsize=7, va="center")
+    ax.plot(x0c + 1.68, yk, "o", ms=5.0, mfc="white", mec="black", mew=1.0)
+    ax.text(x0c + 1.75, yk, "published protein", fontsize=7, va="center")
+    notes = (
+        f"Real data, {g['unit'].nunique()} genes in 21 genomes. b: {len(cc)} calls for Cuscuta (Neumann 2023), "
+        "Chionographis and Chamaelirium (Kuo 2025); the search was adjusted on them, so no blind test. c: published = "
+        f"share of the C. campestris protein left in Neumann\u2019s proteins; their {len(neumann) - len(ours)} other genes "
+        f"keep \u2265 {other * 100:.0f}% and are not called shortened. panel/, synteny/, profile/"
+        + (f"; commit {commit}." if commit else "."))
+    ax.text(0.03, 0.42, "\n".join(textwrap.wrap(notes, 128)), va="top", ha="left", fontsize=7, color=META, linespacing=1.2)
+    fig.savefig(out_png)
+    return fig, dict(found=found, cells=len(g), rest=rest, controls=len(cc), change=(ok["change"], len(change)),
+                     there=(ok["there"], len(there)), missed=sorted(bad), ours=ours, theirs=neumann, other=other)
+
+
 # ---------------------------------------------------------------- Figure 4
 DROS7 = ("Nepenthes_gracilis",) + DROSERACEAE
+PRES = "#46627f"        # a kept neighbour, an intact copy
 RIP = os.path.join(AN, "riparian")
 LOCUS_COL = {1: "#2166ac", 2: "#b2182b", 0: "#5a5a5a"}   # SYN4 locus 1, locus 2, neither or both
 SEED_ORIGIN = "T7"      # the origin whose holocentrics define the two SYN4 loci
@@ -1356,7 +1672,6 @@ def knl2_track(ax, x0, y, pitch, cb, found, centre, h=0.07):
 
 
 def fig4(repo, out_png, commit=""):
-    import textwrap
     import numpy as np
     from matplotlib.collections import LineCollection
     from matplotlib.patches import Rectangle
@@ -1569,14 +1884,12 @@ def fig4(repo, out_png, commit=""):
 
 
 # ---------------------------------------------------------------- facts sheet
-def write_facts(repo, out_md, sw, grid, info, commit=""):
-    """tac_facts.md: every number on the four figures, with the file it comes from, for writing the legends."""
+def write_facts(repo, out_md, sw, grid, info, chk, commit=""):
+    """tac_facts.md: every number on the figures, with the file it comes from, for writing the legends."""
     import numpy as np
     roles = pd.read_csv(os.path.join(repo, "config", "gene_scan.csv"))
     own = set(pd.read_csv(os.path.join(repo, "config", "species.csv"))["species_id"]) & set(roles["species_id"])
     cx = pd.read_csv(os.path.join(repo, AN, "sets", "complex_tests.tsv"), sep="\t")
-    cc = pd.read_csv(os.path.join(repo, AN, "panel", "controls_check.tsv"), sep="\t")
-    fc = pd.read_csv(os.path.join(repo, AN, "sets", "final_calls.tsv"), sep="\t").set_index(["species", "unit"])
     vd = pd.read_csv(os.path.join(repo, AN, "profile", "KNL2", "verdict.tsv"), sep="\t")
     scores, stored, checks = sw
     L = []
@@ -1615,7 +1928,7 @@ def write_facts(repo, out_md, sw, grid, info, commit=""):
       "fixed before the counts.")
     w(f"- Checked, {sum(c.startswith('ok') for c in checks)} of {len(checks)}: every real score and p equals "
       "main/tiers.tsv, copies/copy_tiers.tsv, copies_noT3T4/copy_tiers.tsv or sets/complex_tests.tsv, and panel c "
-      "has the same missing genes as Figure 3")
+      "draws as many hits as the test counts")
     w("")
     w("Panel a (open circle = all origins swapped, i.e. the changes on the monocentric sisters):")
     w("")
@@ -1627,9 +1940,9 @@ def write_facts(repo, out_md, sw, grid, info, commit=""):
         w(f"| {label} | {' '.join(rule.split())} | {len(v)} | {int(v[0])} | {float(np.median(s)):g} | "
           f"{int(s.min())}-{int(s.max())} | {fmt_p(stored[key])} | {int(v[-1])} | "
           f"{fmt_p(rank_of(v, len(v) - 1) / len(v))} |")
-    w(f"- Complexes: sets/complex_tests.tsv holds {int(scores['complexes'][0])} (p {fmt_p(stored['complexes'])}), "
-      "because it still counts SGO as lost in Luzula. SGO's gene tree rejected that loss (gene_trees/"
-      "panel_tree_calls_BUB3_SGO.tsv); the figure uses the recount without it.")
+    w(f"- Complexes: the calls of Figure 3. sets/complex_tests.tsv holds {int(scores['complexes'][0])} "
+      f"(p {fmt_p(stored['complexes'])}) from the calls of 18 December, whose set of hits differs (it has SGO in Luzula, "
+      "since rejected by its gene tree, and lacks KNL2 in C. epithymum, then left open for an assembly gap).")
     w("")
     fam, fewer, shared = stored["family"], stored["fewer|families"], stored["fewer|shared"]
     both34 = [f for f, o in fewer if "T3" in o and "T4" in o]
@@ -1644,12 +1957,12 @@ def write_facts(repo, out_md, sw, grid, info, commit=""):
       f"the low one of the T3 and T4 holocentrics, in {shared['compared']} nearer to that of Juncus and rice, in "
       f"{shared['absent']} no copy. From gene counts, not from gene trees.")
     w("")
-    w("Panel c (sets/final_calls.tsv, SGO in Luzula from its gene tree; a hit = one complex with a gene lost in every "
-      "genome of one side and present on the other):")
+    w("Panel c (the calls of Figure 3; a hit = one complex with a gene missing in every genome of one side and present "
+      "on the other):")
     w("")
     w("| origin | missing on the holocentric side | missing on the monocentric side |")
     w("|---|---|---|")
-    word = {"hit": "hit", "gap": "assembly gap, not counted", "both": "missing on both sides"}
+    word = {"hit": "hit", "unclear": "unclear, not counted", "both": "missing on both sides"}
     for t in stored["losses"]["origins"]:
         w(f"| {t} | " + " | ".join("; ".join(f"{g_} ({c_}: {word[k]})" for g_, k, c_ in stored["losses"][side][t])
                                    or "none" for side in ("holo", "mono")) + " |")
@@ -1657,15 +1970,10 @@ def write_facts(repo, out_md, sw, grid, info, commit=""):
     load = [u for u in dict.fromkeys(grid["unit"]) if (grid.loc[grid["unit"] == u, "complex"] == "CENH3 loading").all()]
     for u in load:
         sub = grid[grid["unit"] == u]
-        gone = sub.loc[sub["state"] != "present", "species"]
+        gone = sub.loc[sub["state"] == "missing", "species"]
         n_h, n_m = (sum(cen[s] == c for s in gone) for c in ("holocentric", "monocentric"))
         w(f"- {u} (CENH3 loading): missing in {n_h} of {int((cen == 'holocentric').sum())} holocentric and {n_m} of "
           f"{int((cen == 'monocentric').sum())} monocentric genomes (the states of Figure 3)")
-    v = np.asarray(scores["complexes_papers"])
-    w("- Calls that an assembly gap leaves open and a paper settles (config/gene_scan_panel_controls.csv): "
-      + "; ".join(f"{u} in {display_name(s)}: {k} ({txt})" for (s, u), (k, txt) in stored["papers"].items())
-      + f". With them the hits are {int(v[0])} and {int(v[-1])}, expected {float(np.median(v[1:])):g}, p "
-      f"{fmt_p(stored['complexes_papers'])}.")
     w("")
     w("For the text, not on the figure. Rate-adjusted versions: a family counts only where its holocentric hits are "
       "unlikely at each branch's own genome-wide rate (p_family below the threshold):")
@@ -1696,54 +2004,69 @@ def write_facts(repo, out_md, sw, grid, info, commit=""):
           f"{r['expected_from_rates']:.2f} | {lost} | {fmt_p(r['p_raw'])} | {fmt_p(r['p_rate_adjusted'])} |")
     w("")
 
-    w(f"## Figure 3, the panel genes in the 21 genomes ({grid['unit'].nunique() - len(LEFT_OUT)} drawn; "
-      f"left out of the figure: {', '.join(LEFT_OUT)}, whose cells are listed here)")
-    w("- Columns: the declared species tree (config/gene_scan_species_tree.txt); rows: the panel's genes by complex.")
-    w("- A cell is present if the calls of 18 Dec (sets/final_calls.tsv) say present; else fragment if the panel "
-      "found only a remnant or the synteny check found a fragment in the gene's slot; else absent. N: a fragment or "
-      "absence where the synteny check met a run of N or a sequence end in the slot. No cell is left open.")
-    n_gap = int((grid["gap"] & (grid["state"] != "present")).sum())
-    counts = grid["state"].value_counts().to_dict()
-    w(f"- {len(grid)} cells: present {counts.get('present', 0)}, fragment {counts.get('fragment', 0)}, absent "
-      f"{counts.get('absent', 0)}; with N {n_gap}")
     sh = grid[~grid["unit"].isin(LEFT_OUT)]
-    sc = sh["state"].value_counts().to_dict()
-    w(f"- On the figure ({', '.join(LEFT_OUT)} left out): {len(sh)} cells: present {sc.get('present', 0)}, fragment "
-      f"{sc.get('fragment', 0)}, absent {sc.get('absent', 0)}; with N "
-      f"{int((sh['gap'] & (sh['state'] != 'present')).sum())}")
-    w("- Later checks applied over the calls of 18 Dec: KNL2 in the six Droseraceae from the profile search "
-      "(profile/KNL2/verdict.tsv: no KNL2 locus in any of the six); SGO in both Luzula from its gene tree (loss "
-      "rejected: present); SYN4 intact copies from the kleisin tree.")
-    w("- Departure from the rule set before the results: the profile verdict calls KNL2 'not settled' in five "
-      "Droseraceae (a gap or sequence end in a slot); the figure draws them absent with N (decision of 22 Dec). "
-      "Only D. capensis is absent by the rule.")
+    n_of = sh["state"].value_counts().to_dict()
+    w(f"## Figure 3, the centromere panel: {sh['unit'].nunique()} genes in {sh['species'].nunique()} genomes "
+      f"({', '.join(LEFT_OUT)} was tested too and is left out; its calls are at the end)")
+    w(f"- {len(sh)} genome x gene pairs: present {n_of.get('present', 0)}, missing {n_of.get('missing', 0)}, unclear "
+      f"{n_of.get('unclear', 0)}. Found by: "
+      + ", ".join(f"{k} {v}" for k, v in sh.loc[sh["state"] == "present", "step"].value_counts().items()))
+    w("- present: the protein search found it, or its place between its neighbours holds it, or a gene tree, a published "
+      "protein or an antibody signal shows it. missing: no copy, or only a dead fragment, and a second, independent "
+      "method agrees (its place is empty and free of gaps; the paper on that species reports the loss; for KNL2 the "
+      "family profile hits no sequence of the genome). unclear: nothing found but an assembly gap at its place, or the "
+      "gene is there with a frameshift or a stop codon in it.")
+    w("- This rule was made on 1 January 2027, after the results were known. It replaces the calls of 18 December "
+      "(sets/final_calls.tsv) in Figures 2 and 3.")
+    gone = sh[sh["state"] == "missing"]
+    w(f"- Never missing: {sh['unit'].nunique() - gone['unit'].nunique()} of {sh['unit'].nunique()} genes. Missing: "
+      + "; ".join(f"{u} in {len(d)} ({', '.join(display_name(x) for x in d['species'])})"
+                  for u, d in gone.groupby("unit", sort=False)))
+    for c, lab in (("holocentric", "holocentric"), ("monocentric", "monocentric")):
+        sub = sh[sh["species"].map(cen) == c]
+        ng = sub["species"].nunique()
+        w(f"- Shortened (50-90% of the relatives' protein) in the {ng} {lab} genomes: {int((sub['form'] == 'shortened').sum())} "
+          f"({(sub['form'] == 'shortened').sum() / ng:.1f} each); new start: {int((sub['form'] == 'new start').sum())}")
     w("")
-    w("Cells other than present:")
+    w("| genome | gene | complex | call | assembly gap | called on 18 Dec | why |")
+    w("|---|---|---|---|---|---|---|")
+    for _, r in sh[sh["state"] != "present"].iterrows():
+        w(f"| {display_name(r['species'])} | {r['unit']} | {r['complex']} | {r['state']} | {'N' if r['gap'] else ''} | "
+          f"{r['called_18dec']} | {r['why']} |")
     w("")
-    w("| genome | gene | complex | cell | N | set by |")
-    w("|---|---|---|---|---|---|")
-    for _, r in grid[grid["state"] != "present"].iterrows():
-        w(f"| {display_name(r['species'])} | {r['unit']} | {r['complex']} | {r['state']} | "
-          f"{'N' if r['gap'] else ''} | {r['set_by']} |")
-    for _, r in grid[(grid["state"] == "present") & ~grid["set_by"].str.startswith("sets/final_calls")].iterrows():
-        old = fc.loc[(r["species"], r["unit"]), "final"] if (r["species"], r["unit"]) in fc.index else ""
-        w(f"- Set present by a later check: {display_name(r['species'])} {r['unit']} (was {old}): {r['set_by']}")
-    for u in COUNTED:
+    w("Present, but not by the protein search:")
+    for _, r in sh[(sh["state"] == "present") & (sh["step"] != "protein search")].iterrows():
+        w(f"- {display_name(r['species'])} {r['unit']} ({r['step']}; on 18 Dec {r['called_18dec']}): {r['why']}")
+    w("")
+    w("Shortened or with a new start:")
+    for sp, d in sh[sh["form"].isin(("shortened", "new start"))].groupby("species", sort=False):
+        w(f"- {display_name(sp)}: " + ", ".join(f"{r['unit']}" + (" (new start)" if r["form"] == "new start" else "")
+                                                for _, r in d.iterrows()))
+    for u in ("CENH3", "SYN4"):
         sub = grid[(grid["unit"] == u) & grid["copies"].notna()]
         w(f"- {u} intact copies: " + ", ".join(f"{display_name(s)} {int(c)}" for s, c in zip(sub["species"],
                                                                                           sub["copies"])))
-    pub = grid[grid["published"] != ""]
-    w(f"- Cells also scored by Neumann 2023 (Cuscuta) or Kuo 2025 (Melanthiaceae): {len(pub)}; the cell agrees on "
-      f"present or not: {int((pub['agrees'] == 'yes').sum())}" + "".join(
-          f"; not: {display_name(s)} {u} (published {p}, cell {st})"
-          for s, u, p, st, m in zip(pub["species"], pub["unit"], pub["published"], pub["state"], pub["agrees"])
-          if m != "yes"))
-    nmatch = int(cc["verdict"].str.startswith("match").sum())
-    w(f"- Method check (panel/controls_check.tsv): {nmatch} of {len(cc)} published calls reproduced by the panel; "
-      "the others: " + "; ".join(f"{display_name(s)} {u} (published {e}, panel {c}; final call now "
-                                 f"{fc.loc[(s, u), 'final'] if (s, u) in fc.index else 'n/a'})"
-                                 for s, u, e, c, v in zip(cc["species"], cc["unit"], cc["expected"], cc["call"],
-                                                          cc["verdict"]) if not str(v).startswith("match")))
+    w("- Overlapping dots: two SYN4 copies that are each other's closest relatives in the tree, or neighbours on one "
+      "sequence (Ipomoea's two); two CENH3 copies in a genome that carries most genes twice (D. regia, D. capensis, "
+      "C. campestris; panel/gate.tsv, no CENH3 tree).")
+    out_ = grid[grid["unit"].isin(LEFT_OUT) & (grid["state"] != "present")]
+    w(f"- {', '.join(LEFT_OUT)}, not drawn: " + "; ".join(f"{display_name(r['species'])} {r['state']} ({r['why']})"
+                                                         for _, r in out_.iterrows()))
+    w("")
+
+    w("## Figure S, how the calls were made and the check against the papers")
+    w(f"- a: the protein search found {chk['found']} of {chk['cells']}; of the other {len(chk['rest'])}: "
+      + ", ".join(f"{k} {v}" for k, v in chk["rest"]["state"].value_counts().items()))
+    w(f"- b: {chk['controls']} published calls (Neumann 2023: C. epithymum, C. campestris; Kuo 2025: Chionographis, "
+      f"Chamaelirium). The search alone: {chk['change'][0]} of {chk['change'][1]} reported changes and {chk['there'][0]} of "
+      f"{chk['there'][1]} genes reported present; missed: {', '.join(chk['missed'])}, and Borealin's new start in "
+      "Chionographis (assembly gap). Not a blind test: the search was adjusted on these calls.")
+    w("- MPS1 is no control: the papers' MPS1 is MULTIPOLAR SPINDLE 1 (AT5G57880, UniProt F4KDF5), the panel's the "
+      "checkpoint kinase (AT1G77720). Survivin is none in Cuscuta: Neumann 2023 did not test it.")
+    w("- c: share of the relatives' protein left in C. epithymum, ours / Neumann 2023's own proteins: "
+      + ", ".join(f"{u} {chk['ours'][u]:.2f} / {chk['theirs'][u]:.2f}" for u in sorted(chk["ours"],
+                                                                                     key=lambda q: chk["theirs"][q]))
+      + f"; every other gene of their set keeps at least {chk['other']:.2f}.")
     w("")
 
     w("## Figure 4, the Droseraceae")
@@ -1823,7 +2146,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--figs", default="1,2,3,4")
+    ap.add_argument("--figs", default="1,2,3,4,S")
     ap.add_argument("--commit", default="")
     ap.add_argument("--code", help="the repository whose scan scripts Figure 2 imports (default: --repo)")
     a = ap.parse_args()
@@ -1853,14 +2176,20 @@ def main():
         grid.to_csv(os.path.join(a.out, "fig3_cells.tsv"), sep="\t", index=False)
         print(f"written: {os.path.join(a.out, 'fig3_lineages.png')}, fig3_cells.tsv")
         made["3"] = grid
+    if "S" in figs:
+        f, chk = fig_s(a.repo, os.path.join(a.out, "figS_profile_check.png"), a.commit)
+        plt.close(f)
+        print(f"written: {os.path.join(a.out, 'figS_profile_check.png')}")
+        made["S"] = chk
     if "4" in figs:
         f, info = fig4(a.repo, os.path.join(a.out, "fig4_droseraceae.png"), a.commit)
         plt.close(f)
         info["drawn"].drop(columns=["how"]).to_csv(os.path.join(a.out, "fig4_syn4_loci.tsv"), sep="\t", index=False)
         print(f"written: {os.path.join(a.out, 'fig4_droseraceae.png')}, fig4_syn4_loci.tsv")
         made["4"] = info
-    if {"2", "3", "4"} <= set(made):
-        md = write_facts(a.repo, os.path.join(a.out, "tac_facts.md"), made["2"], made["3"], made["4"], a.commit)
+    if {"2", "3", "4", "S"} <= set(made):
+        md = write_facts(a.repo, os.path.join(a.out, "tac_facts.md"), made["2"], made["3"], made["4"], made["S"],
+                         a.commit)
         print(f"written: {md}")
 
 

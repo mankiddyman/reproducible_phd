@@ -10,12 +10,16 @@ Cuscuta_epithymum,ZWINT1,truncated,Neumann 2023,
 Cuscuta_epithymum,MAD1,truncated,Neumann 2023,C-terminal truncation
 Cuscuta_epithymum,CENH3,copies>=2,Neumann 2023,duplicated in the holo lineage
 Cuscuta_epithymum,Survivin-like,not tested,Neumann 2023,not among the 29 genes of their Dataset S1
+Cuscuta_epithymum,MPS1,not tested,Neumann 2023,their MPS1 (Dataset S1) is AT5G57880 = MULTIPOLAR SPINDLE 1 (UniProt F4KDF5; no kinase); the panel's is the checkpoint kinase AT1G77720
 Cuscuta_epithymum,*core,present,Neumann 2023,every other core gene
 Cuscuta_campestris,Survivin-like,not tested,Neumann 2023,not among the 29 genes of their Dataset S1
+Cuscuta_campestris,MPS1,not tested,Neumann 2023,their MPS1 (Dataset S1) is AT5G57880 = MULTIPOLAR SPINDLE 1 (UniProt F4KDF5; no kinase); the panel's is the checkpoint kinase AT1G77720
 Cuscuta_campestris,*core,present,Neumann 2023,all present and mostly intact in mono Cuscuta (CENP-C and KNL1 may read as truncated)
 Chamaelirium_luteum,KNL2,remnant,Kuo 2025 Nat Commun 10.1038/s41467-025-67524-8,a 3' fragment (2 of 7 exons) at the orthologous locus
 Chamaelirium_luteum,NSL1,chimeric N-terminus,Kuo 2025,N-terminal 104 aa from BORCS6 (59% of the protein)
 Chamaelirium_luteum,Borealin,chimeric N-terminus,Kuo 2025,N-terminal 50 aa from RPS17 (20% of the protein)
+Chamaelirium_luteum,MPS1,not tested,Kuo 2025,their MPS1 protein is the AT5G57880 family (no kinase motif); the panel's is the checkpoint kinase AT1G77720
 Chamaelirium_luteum,*core,present,Kuo 2025,every other core gene
 Chionographis_japonica,Borealin,chimeric N-terminus,Kuo 2025,the same RPS17-derived N-terminus as in Chamaelirium
+Chionographis_japonica,MPS1,not tested,Kuo 2025,their MPS1 protein is the AT5G57880 family (no kinase motif); the panel's is the checkpoint kinase AT1G77720
 Chionographis_japonica,*core,present,Kuo 2025,every other core gene (KNL2 and NSL1 intact)
