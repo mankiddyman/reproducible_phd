@@ -1,0 +1,32 @@
+unit,species,centromere,in_scan,proteome,source,family,proteins_in_family,found,proteins,closest_other
+BMF1,Cuscuta epithymum,holocentric,yes,UP001152523,"Macas, Novak and Neumann 2022 (GenBank CAMAPF01)",PF08311,0,0,,
+BMF1,Cuscuta europaea,holocentric,no,UP001152484,"Macas, Novak and Neumann 2022 (GenBank CAMAPE01)",PF08311,0,0,,
+BMF1,Cuscuta campestris,monocentric,yes,UP000595140,Vogel 2018 Nat Commun 9:2515,PF08311,6,2,A0A484KBE6 533 aa score 1586 (next gene 227); A0A484M7T4 533 aa score 1576 (next gene 228),
+BMF1,Cuscuta australis,monocentric,no,UP000249390,Liu 2018 (GenBank NQVE01),PF08311,3,1,A0A328DM81 533 aa score 1582 (next gene 227),
+BMF2,Cuscuta epithymum,holocentric,yes,UP001152523,"Macas, Novak and Neumann 2022 (GenBank CAMAPF01)",PF08311,0,0,,
+BMF2,Cuscuta europaea,holocentric,no,UP001152484,"Macas, Novak and Neumann 2022 (GenBank CAMAPE01)",PF08311,0,0,,
+BMF2,Cuscuta campestris,monocentric,yes,UP000595140,Vogel 2018 Nat Commun 9:2515,PF08311,6,2,A0A484MUA7 388 aa score 1112 (next gene 280); A0A484KBH9 298 aa score 804 (next gene 231),
+BMF2,Cuscuta australis,monocentric,no,UP000249390,Liu 2018 (GenBank NQVE01),PF08311,3,1,A0A328DGW4 412 aa score 1080 (next gene 272),
+BMF3,Cuscuta epithymum,holocentric,yes,UP001152523,"Macas, Novak and Neumann 2022 (GenBank CAMAPF01)",PF08311,0,0,,
+BMF3,Cuscuta europaea,holocentric,no,UP001152484,"Macas, Novak and Neumann 2022 (GenBank CAMAPE01)",PF08311,0,0,,
+BMF3,Cuscuta campestris,monocentric,yes,UP000595140,Vogel 2018 Nat Commun 9:2515,PF08311,6,2,A0A484LX81 579 aa score 1076 (next gene 278); A0A484MQ24 583 aa score 1070 (next gene 278),
+BMF3,Cuscuta australis,monocentric,no,UP000249390,Liu 2018 (GenBank NQVE01),PF08311,3,1,A0A328EB61 582 aa score 1064 (next gene 274),
+MAD2,Cuscuta epithymum,holocentric,yes,UP001152523,"Macas, Novak and Neumann 2022 (GenBank CAMAPF01)",PF02301,8,0,,A0AAV0E2E6 scores 94 to MAD2 but 601 to Q94FL5
+MAD2,Cuscuta europaea,holocentric,no,UP001152484,"Macas, Novak and Neumann 2022 (GenBank CAMAPE01)",PF02301,3,0,,A0A9P1E766 scores 95 to MAD2 but 595 to Q94FL5
+MAD2,Cuscuta campestris,monocentric,yes,UP000595140,Vogel 2018 Nat Commun 9:2515,PF02301,7,3,A0A484MZ03 207 aa score 924 (next gene 89); A0A484MI44 254 aa score 848 (next gene 94); A0A484MHX8 144 aa score 601 (next gene 52),
+MAD2,Cuscuta australis,monocentric,no,UP000249390,Liu 2018 (GenBank NQVE01),PF02301,3,1,A0A328E7H5 207 aa score 924 (next gene 89),
+Survivin-like,Cuscuta epithymum,holocentric,yes,UP001152523,"Macas, Novak and Neumann 2022 (GenBank CAMAPF01)",PF00498,35,3,A0AAV0GEA6 387 aa score 321 (next gene 123); A0AAV0GE52 480 aa score 296 (next gene 121); A0AAV0CUZ8 480 aa score 290 (next gene 112),
+Survivin-like,Cuscuta europaea,holocentric,no,UP001152484,"Macas, Novak and Neumann 2022 (GenBank CAMAPE01)",PF00498,15,1,A0A9P0YZ21 495 aa score 325 (next gene 138),
+Survivin-like,Cuscuta campestris,monocentric,yes,UP000595140,Vogel 2018 Nat Commun 9:2515,PF00498,22,2,A0A484N316 386 aa score 393 (next gene 125); A0A484N0Y9 386 aa score 381 (next gene 133),
+Survivin-like,Cuscuta australis,monocentric,no,UP000249390,Liu 2018 (GenBank NQVE01),PF00498,14,1,A0A328DPJ6 386 aa score 389 (next gene 128),
+MPS1,Cuscuta epithymum,holocentric,yes,UP001152523,"Macas, Novak and Neumann 2022 (GenBank CAMAPF01)",PF00069,818,0,,A0AAV0CSV1 scores 245 to MPS1 but 1068 to Q39008
+MPS1,Cuscuta europaea,holocentric,no,UP001152484,"Macas, Novak and Neumann 2022 (GenBank CAMAPE01)",PF00069,442,0,,A0A9P0YIP4 scores 240 to MPS1 but 1055 to Q39008
+MPS1,Cuscuta campestris,monocentric,yes,UP000595140,Vogel 2018 Nat Commun 9:2515,PF00069,693,2,A0A484MCP3 1050 aa score 1802 (next gene 270); A0A484KSA7 1055 aa score 1730 (next gene 266),
+MPS1,Cuscuta australis,monocentric,no,UP000249390,Liu 2018 (GenBank NQVE01),PF00069,347,1,A0A328D305 831 aa score 1818 (next gene 266),
+BUB3.3,Rhynchospora breviuscula,holocentric,yes,UP001151287,Hofstatter 2022 Cell 185:3153,PF00400,156,0,,A0A9Q0CPB7 scores 540 to BUB3.3 but 1511 to Q9C701
+BUB3.3,Rhynchospora pubera,holocentric,no,UP001140206,Marques 2022 (GenBank JAMFTS01),PF00400,598,0,,A0AAV8HCA5 scores 550 to BUB3.3 but 1521 to Q9C701
+BUB3.3,Rhynchospora tenuis,holocentric,no,UP001210211,Hofstatter 2022 Cell 185:3153,PF00400,161,0,,A0AAD5ZHC2 scores 557 to BUB3.3 but 1538 to Q9C701
+BUB3.3,Carex littledalei,holocentric,no,UP000623129,Qu 2020 (GenBank),PF00400,169,0,,A0A833QJZ5 scores 560 to BUB3.3 but 1529 to Q9C701
+BUB3.3,Oryza sativa,monocentric,yes,UP000059680,IRGSP 2005 Nature 436:793,PF00400,261,0,,Q75HB5 scores 572 to BUB3.3 but 1510 to Q9LJN8
+BUB3.3,Ananas comosus,monocentric,no,UP000515123,Ming 2015 Nat Genet 47:1435,PF00400,261,2,A0A199W3F9 320 aa score 782 (next gene 633); A0A6P5EAP7 320 aa score 781 (next gene 633),
+BUB3.3,Brachypodium distachyon,monocentric,no,UP000008810,Brachypodium Initiative 2010 Nature 463:763,PF00400,300,2,I1GN32 323 aa score 684 (next gene 549); A0A2K2DIK5 296 aa score 591 (next gene 450),
